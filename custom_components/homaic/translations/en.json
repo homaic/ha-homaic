@@ -1,10 +1,23 @@
 {
   "config": {
     "step": {
+      "user": {
+        "title": "Connect to Homaic",
+        "description": "Use hosted Homaic or enter the address of your self-hosted Homaic server.",
+        "data": {
+          "server_url": "Server address"
+        },
+        "data_description": {
+          "server_url": "Leave as https://app.homaic.io for hosted Homaic, or enter your self-hosted server origin (for example https://homaic.lan or http://192.168.1.50:3000)."
+        }
+      },
       "reauth_confirm": {
         "title": "Sign in with Homaic again",
         "description": "Homaic signed this Home Assistant out."
       }
+    },
+    "error": {
+      "invalid_server_url": "Enter a valid server address with no path (https:// for public hosts, or http:// on your local network)."
     },
     "abort": {
       "already_configured": "This Homaic account is already signed in.",

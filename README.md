@@ -8,7 +8,8 @@ Send your Home Assistant's devices to your [Homaic](https://homaic.io) house. Ea
    On a Home Assistant older than 2026.11, use HACS: Custom repositories, `homaic/ha-homaic`, type Integration.
 2. Install Homaic, then restart Home Assistant.
 3. Settings, Devices & services, Add integration, Homaic.
-4. Sign in with Homaic.
+4. Keep `https://app.homaic.io` for hosted Homaic, or enter your self-hosted server origin (for example `https://homaic.lan` or `http://192.168.1.50:3000`).
+5. Sign in with Homaic.
 
 The first send happens on its own. After that, press **Send devices to Homaic**, or call `homaic.send_devices`.
 

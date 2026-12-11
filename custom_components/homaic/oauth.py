@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.config_entry_oauth2_flow import LocalOAuth2ImplementationWithPkce
 
-from .const import AUTHORIZE_URL, DOMAIN, TOKEN_URL
+from .const import DOMAIN, endpoints_for
 
 
 class HomaicImplementation(LocalOAuth2ImplementationWithPkce):
@@ -16,7 +16,18 @@ class HomaicImplementation(LocalOAuth2ImplementationWithPkce):
         return "Homaic"
 
 
-def implementation(hass: HomeAssistant, client_id: str, client_secret: str) -> HomaicImplementation:
+def implementation(
+    hass: HomeAssistant,
+    client_id: str,
+    client_secret: str,
+    server_url: str | None = None,
+) -> HomaicImplementation:
+    endpoints = endpoints_for(server_url)
     return HomaicImplementation(
-        hass, DOMAIN, client_id, AUTHORIZE_URL, TOKEN_URL, client_secret=client_secret
+        hass,
+        DOMAIN,
+        client_id,
+        endpoints.authorize_url,
+        endpoints.token_url,
+        client_secret=client_secret,
     )

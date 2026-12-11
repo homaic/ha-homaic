@@ -8,7 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_OFFERED
+from .const import CONF_OFFERED, CONF_SERVER_URL, ISSUER, endpoints_for
 from .payload import build_payload
 
 
@@ -19,6 +19,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "signed_in": bool(token.get("access_token")),
         "token_expires_at": token.get("expires_at"),
         "has_client": bool(entry.data.get(CONF_CLIENT_ID) and entry.data.get(CONF_CLIENT_SECRET)),
+        "custom_server": endpoints_for(entry.data.get(CONF_SERVER_URL)).issuer != ISSUER,
         "offered": bool(entry.data.get(CONF_OFFERED)),
         "would_send": {
             "devices": len(payload["devices"]),

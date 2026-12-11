@@ -15,7 +15,15 @@ from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.setup import async_setup_component
 
 from custom_components.homaic.config_flow import user_of
-from custom_components.homaic.const import AUTHORIZE_URL, CONF_OFFERED, DOMAIN, REGISTER_URL, TOKEN_URL
+from custom_components.homaic.const import (
+    AUTHORIZE_URL,
+    CONF_OFFERED,
+    CONF_SERVER_URL,
+    DOMAIN,
+    ISSUER,
+    REGISTER_URL,
+    TOKEN_URL,
+)
 
 from .conftest import CLIENT_ID, CLIENT_SECRET, USER, jwt_for
 
@@ -28,9 +36,9 @@ async def callback_view(hass: HomeAssistant) -> None:
     assert await async_setup_component(hass, "auth", {})
 
 
-def register_ok(aioclient_mock, client_id=CLIENT_ID, secret=CLIENT_SECRET):
+def register_ok(aioclient_mock, client_id=CLIENT_ID, secret=CLIENT_SECRET, url=REGISTER_URL):
     aioclient_mock.post(
-        REGISTER_URL,
+        url,
         json={
             "client_id": client_id,
             "client_secret": secret,
@@ -39,7 +47,7 @@ def register_ok(aioclient_mock, client_id=CLIENT_ID, secret=CLIENT_SECRET):
     )
 
 
-async def sign_in(hass, hass_client_no_auth, aioclient_mock, result, sub=USER):
+async def sign_in(hass, hass_client_no_auth, aioclient_mock, result, sub=USER, token_url=TOKEN_URL):
     """Follow the external step: Homaic answers the callback, then the token."""
     url = urlparse(result["url"])
     query = parse_qs(url.query)
@@ -50,7 +58,7 @@ async def sign_in(hass, hass_client_no_auth, aioclient_mock, result, sub=USER):
     resp = await client.get(f"/auth/external/callback?code=the-code&state={state}")
     assert resp.status == 200
     aioclient_mock.post(
-        TOKEN_URL,
+        token_url,
         json={
             "access_token": jwt_for(sub),
             "refresh_token": "new-refresh",
@@ -66,6 +74,9 @@ async def sign_in(hass, hass_client_no_auth, aioclient_mock, result, sub=USER):
 async def test_sign_in(hass: HomeAssistant, hass_client_no_auth, aioclient_mock) -> None:
     register_ok(aioclient_mock)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.EXTERNAL_STEP
 
     # the client was registered for Home Assistant's own redirect, both grants
@@ -93,6 +104,7 @@ async def test_sign_in(hass: HomeAssistant, hass_client_no_auth, aioclient_mock)
     data = result["data"]
     assert data[CONF_CLIENT_ID] == CLIENT_ID
     assert data[CONF_CLIENT_SECRET] == CLIENT_SECRET
+    assert data[CONF_SERVER_URL] == ISSUER
     assert data[CONF_OFFERED] is False
     assert data["token"]["refresh_token"] == "new-refresh"
 
@@ -117,6 +129,7 @@ async def test_sign_in(hass: HomeAssistant, hass_client_no_auth, aioclient_mock)
 async def test_register_refused(hass: HomeAssistant, aioclient_mock, answer, reason) -> None:
     aioclient_mock.post(REGISTER_URL, **answer)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == reason
 
@@ -162,6 +175,7 @@ async def test_reauth_other_account(hass: HomeAssistant, config_entry, hass_clie
 async def test_token_without_a_user(hass: HomeAssistant, hass_client_no_auth, aioclient_mock) -> None:
     register_ok(aioclient_mock)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     result = await sign_in(hass, hass_client_no_auth, aioclient_mock, result, sub="")
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "oauth_error"

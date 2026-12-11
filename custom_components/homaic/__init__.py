@@ -17,7 +17,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session, async_register_implementation
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_OFFERED, DOMAIN, SERVICE_SEND
+from .const import CONF_OFFERED, CONF_SERVER_URL, DOMAIN, SERVICE_SEND
 from .oauth import implementation
 from .send import NOTIFICATION_ID, SendError, async_send
 from .signals import SignalWatch
@@ -42,7 +42,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HomaicConfigEntry) -> bool:
-    impl = implementation(hass, entry.data[CONF_CLIENT_ID], entry.data[CONF_CLIENT_SECRET])
+    impl = implementation(
+        hass,
+        entry.data[CONF_CLIENT_ID],
+        entry.data[CONF_CLIENT_SECRET],
+        server_url=entry.data.get(CONF_SERVER_URL),
+    )
     async_register_implementation(hass, DOMAIN, impl)
     session = OAuth2Session(hass, entry, impl)
     try:

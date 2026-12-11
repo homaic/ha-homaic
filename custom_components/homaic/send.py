@@ -17,7 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
 
-from .const import BRING_IN_URL, DOMAIN, MAX_BODY_BYTES, MAX_DEVICES, MCP_URL, TOOL
+from .const import CONF_SERVER_URL, DOMAIN, MAX_BODY_BYTES, MAX_DEVICES, TOOL, endpoints_for
 from .payload import build_payload
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,10 +74,11 @@ async def async_call(hass: HomeAssistant, entry: ConfigEntry, body: bytes) -> st
     except ClientError as err:
         raise SendError("unreachable") from err
 
+    endpoints = endpoints_for(entry.data.get(CONF_SERVER_URL))
     try:
         async with asyncio.timeout(TIMEOUT_S):
             resp = await async_get_clientsession(hass).post(
-                MCP_URL,
+                endpoints.mcp_url,
                 data=body,
                 headers={
                     "Authorization": f"Bearer {session.token['access_token']}",
@@ -126,10 +127,11 @@ async def async_send(hass: HomeAssistant, entry: ConfigEntry) -> int:
     except (ValueError, KeyError, TypeError) as err:
         raise SendError("unreachable") from err
 
+    endpoints = endpoints_for(entry.data.get(CONF_SERVER_URL))
     persistent_notification.async_create(
         hass,
         f"[{count} {'device' if count == 1 else 'devices'} to look over]"
-        f"({BRING_IN_URL}?list={list_id})",
+        f"({endpoints.bring_in_url}?list={list_id})",
         title="Homaic",
         notification_id=NOTIFICATION_ID,
     )
