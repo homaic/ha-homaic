@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- A water leak is no longer sent. Home Assistant stays the leak alarm, as it is for smoke and carbon monoxide. A battery low or a filter due still becomes a job, and the job closes itself when the reading is back.
+
 ## 0.2.1
 
 - Stays signed in to Homaic in a quiet house: the sign-in is renewed once a day. Homaic ends a Home Assistant connection only after 30 days unused, or on Disconnect.
