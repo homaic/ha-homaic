@@ -157,6 +157,50 @@ async def test_smoke_is_never_sent(hass: HomeAssistant, config_entry, aioclient_
     assert aioclient_mock.call_count == 0
 
 
+@pytest.mark.parametrize(
+    ("alarm_class", "owner_did"),
+    [
+        ("smoke", {}),
+        ("carbon_monoxide", {}),
+        ("gas", {}),
+        ("heat", {}),
+        ("smoke", {"disabled_by": er.RegistryEntryDisabler.USER}),
+        ("smoke", {"device_class": "safety"}),
+        (None, {"device_class": "smoke"}),
+    ],
+)
+async def test_an_alarm_named_filter_sends_no_filter_reading(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, alarm_class, owner_did
+) -> None:
+    """An alarm's self-test fault is never a filter due, whatever the owner calls the alarm (0.3.1)."""
+    dev = a_device(hass, "Furnace filter closet alarm")
+    alarm = an_entity(hass, dev, "binary_sensor", "alarm", original_device_class=alarm_class)
+    er.async_get(hass).async_update_entity(alarm, **owner_did)
+    fault = an_entity(hass, dev, "binary_sensor", "fault", original_name="Self-test fault", suggested_object_id="furnace_filter_closet_alarm_self_test_fault")
+    battery = an_entity(hass, dev, "sensor", "batt", original_name="Battery")
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    hass.states.async_set(fault, "on", {"device_class": "problem"})
+    hass.states.async_set(battery, "9", BATTERY)
+    await settle(hass)
+    # the alarm's low battery is still a job
+    assert [(s["device_id"], s["kind"]) for call in sent(aioclient_mock) for s in call] == [(dev, "battery")]
+
+
+async def test_a_purifier_that_measures_carbon_monoxide_still_sends_its_filter(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send
+) -> None:
+    """The alarm guard keeps real filters working: a gas reading in the air is not an alarm."""
+    dev = a_device(hass, "Bedroom air purifier")
+    an_entity(hass, dev, "sensor", "co", original_device_class="carbon_monoxide")
+    life = an_entity(hass, dev, "sensor", "life", original_name="Life remaining", suggested_object_id="bedroom_filter_life_remaining")
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    hass.states.async_set(life, "8", {"unit_of_measurement": "%"})
+    await settle(hass)
+    assert [(s["device_id"], s["kind"], s["level"]) for call in sent(aioclient_mock) for s in call] == [(dev, "filter", 8)]
+
+
 async def test_a_burst_goes_as_one_call(hass: HomeAssistant, config_entry, aioclient_mock, no_first_send) -> None:
     devs = [a_device(hass, f"Sensor {i}") for i in range(3)]
     eids = [an_entity(hass, d, "sensor", f"b{i}") for i, d in enumerate(devs)]

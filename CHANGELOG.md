@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- A fault on a smoke, carbon monoxide, gas or heat alarm is no longer sent as a filter due when the alarm's name has "filter" in it. Its low battery still becomes a job.
+
 ## 0.3.0
 
 - A water leak is no longer sent. Home Assistant stays the leak alarm, as it is for smoke and carbon monoxide. A battery low or a filter due still becomes a job, and the job closes itself when the reading is back.
