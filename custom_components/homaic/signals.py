@@ -40,6 +40,9 @@ STORE_VERSION = 1
 
 # binary_sensor classes a filter alert may carry; a smoke, gas or door class is never one
 FILTER_BINARY_CLASSES = frozenset({None, "problem"})
+# binary_sensor only: as a sensor, gas is a meter and carbon monoxide can be an
+# air purifier's own reading, and those devices have real filters
+ALARM_CLASSES = frozenset({"smoke", "carbon_monoxide", "gas", "heat"})
 
 
 def _level(state: State) -> float | None:
@@ -92,6 +95,18 @@ def reading_of(entry: er.RegistryEntry, state: State | None) -> tuple[str, bool,
     return None
 
 
+def is_alarm(reg: er.EntityRegistry, device_id: str) -> bool:
+    """Whether a device has a smoke, carbon monoxide, gas or heat alarm entity.
+
+    An owner can turn that entity off or show it as another class, and the
+    device is still an alarm: disabled entities and both classes count.
+    """
+    return any(
+        e.domain == "binary_sensor" and not ALARM_CLASSES.isdisjoint((e.device_class, e.original_device_class))
+        for e in er.async_entries_for_device(reg, device_id, include_disabled_entities=True)
+    )
+
+
 def readings(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
     """What each watched device reads now, one per device and kind.
 
@@ -99,12 +114,16 @@ def readings(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
     the device is back only when every entity that reads is back.
     """
     out: dict[str, dict[str, Any]] = {}
-    for entry in er.async_get(hass).entities.values():
+    reg = er.async_get(hass)
+    for entry in reg.entities.values():
         state = hass.states.get(entry.entity_id)
         r = reading_of(entry, state)
         if r is None:
             continue
         kind, crossed, level = r
+        # "filter" can come from the name the owner gave an alarm, and its fault is not a filter due
+        if kind == "filter" and is_alarm(reg, entry.device_id):
+            continue
         key = f"{entry.device_id}|{kind}"
         at = state.last_changed
         cur = out.get(key)
