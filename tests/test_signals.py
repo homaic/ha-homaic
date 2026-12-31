@@ -63,6 +63,11 @@ async def set_up(hass: HomeAssistant, entry) -> None:
         ("sensor", {"device_class": "battery", "unit_of_measurement": "V"}, "2.1", {}, None),
         ("sensor", {"unit_of_measurement": "%"}, "8", {"translation_key": "filter_life"}, ("filter", True, 8)),
         ("sensor", {"unit_of_measurement": "%"}, "8", {"translation_key": "humidity"}, None),
+        # real filters whose key does not say filter, whatever the device is called: DROP's cartridge, Ecovacs' dust bin filter (0.3.3)
+        ("sensor", {"unit_of_measurement": "%"}, "8", {"translation_key": "cart1", "original_name": "Cartridge 1 life remaining", "has_entity_name": True}, ("filter", True, 8)),
+        ("sensor", {"unit_of_measurement": "%"}, "8", {"translation_key": "lifespan_dust_case_heap", "original_name": "Dust bin filter lifespan", "has_entity_name": True}, ("filter", True, 8)),
+        # HomeKit gives no key
+        ("sensor", {"unit_of_measurement": "%"}, "8", {"original_name": "Filter lifetime", "has_entity_name": True}, ("filter", True, 8)),
         # SmartThings counts use up to 100: due at 90 used, back at 50, and the level sent is life left (0.3.2)
         ("sensor", {"unit_of_measurement": "%"}, "90", {"translation_key": "water_filter_usage"}, ("filter", True, 10)),
         ("sensor", {"unit_of_measurement": "%"}, "89", {"translation_key": "water_filter_usage"}, None),
@@ -89,16 +94,16 @@ async def test_reading_of(hass: HomeAssistant, domain, attrs, state, kw, want) -
     dev = a_device(hass)
     eid = an_entity(hass, dev, domain, "x", **kw)
     hass.states.async_set(eid, state, attrs)
-    assert reading_of(er.async_get(hass).async_get(eid), hass.states.get(eid)) == want
+    assert reading_of(hass, er.async_get(hass).async_get(eid), hass.states.get(eid)) == want
 
 
 async def test_no_device_or_disabled_is_not_watched(hass: HomeAssistant) -> None:
     loose = an_entity(hass, None, "sensor", "loose")
     hass.states.async_set(loose, "5", BATTERY)
-    assert reading_of(er.async_get(hass).async_get(loose), hass.states.get(loose)) is None
+    assert reading_of(hass, er.async_get(hass).async_get(loose), hass.states.get(loose)) is None
     off = an_entity(hass, a_device(hass), "sensor", "off", disabled_by=er.RegistryEntryDisabler.USER)
     hass.states.async_set(off, "5", BATTERY)
-    assert reading_of(er.async_get(hass).async_get(off), hass.states.get(off)) is None
+    assert reading_of(hass, er.async_get(hass).async_get(off), hass.states.get(off)) is None
 
 
 async def test_battery_low_then_back(hass: HomeAssistant, config_entry, aioclient_mock, no_first_send) -> None:
@@ -179,11 +184,12 @@ async def test_smoke_is_never_sent(hass: HomeAssistant, config_entry, aioclient_
 async def test_an_alarm_named_filter_sends_no_filter_reading(
     hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, alarm_class, owner_did
 ) -> None:
-    """An alarm's self-test fault is never a filter due, whatever the owner calls the alarm (0.3.1)."""
+    """An alarm's fault is never a filter due, whatever the owner calls the alarm (0.3.1)."""
     dev = a_device(hass, "Furnace filter closet alarm")
     alarm = an_entity(hass, dev, "binary_sensor", "alarm", original_device_class=alarm_class)
     er.async_get(hass).async_update_entity(alarm, **owner_did)
-    fault = an_entity(hass, dev, "binary_sensor", "fault", original_name="Self-test fault", suggested_object_id="furnace_filter_closet_alarm_self_test_fault")
+    # on an alarm built with ESPHome the owner types the fault's own name too
+    fault = an_entity(hass, dev, "binary_sensor", "fault", original_name="Filter closet fault", has_entity_name=True)
     battery = an_entity(hass, dev, "sensor", "batt", original_name="Battery")
     aioclient_mock.post(MCP_URL, json=OK)
     await set_up(hass, config_entry)
@@ -200,7 +206,54 @@ async def test_a_purifier_that_measures_carbon_monoxide_still_sends_its_filter(
     """The alarm guard keeps real filters working: a gas reading in the air is not an alarm."""
     dev = a_device(hass, "Bedroom air purifier")
     an_entity(hass, dev, "sensor", "co", original_device_class="carbon_monoxide")
-    life = an_entity(hass, dev, "sensor", "life", original_name="Life remaining", suggested_object_id="bedroom_filter_life_remaining")
+    # VeSync's filter
+    life = an_entity(hass, dev, "sensor", "life", translation_key="filter_life", original_name="Filter lifetime", has_entity_name=True)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    hass.states.async_set(life, "8", {"unit_of_measurement": "%"})
+    await settle(hass)
+    assert [(s["device_id"], s["kind"], s["level"]) for call in sent(aioclient_mock) for s in call] == [(dev, "filter", 8)]
+
+
+@pytest.mark.parametrize(
+    ("domain", "own", "state", "attrs"),
+    [
+        # Shelly's plug, and its relay with a channel name, where the name repeats the owner's word
+        ("binary_sensor", {"translation_key": "overheating", "original_name": "Overheating", "has_entity_name": True}, "on", {"device_class": "problem"}),
+        ("binary_sensor", {"translation_key": "overheating_with_channel_name", "original_name": "Pool filter pump overheating", "has_entity_name": True}, "on", {"device_class": "problem"}),
+        # ESPHome gives no key
+        ("sensor", {"original_name": "WiFi Signal Percent", "has_entity_name": True}, "4", {"unit_of_measurement": "%"}),
+        # an older integration puts the device's name in front
+        ("binary_sensor", {"original_name": "Pool filter pump Overload"}, "on", {"device_class": "problem"}),
+    ],
+)
+async def test_a_plug_named_for_a_filter_pump_sends_no_filter_reading(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, domain, own, state, attrs
+) -> None:
+    """The owner's name for a device never makes its fault or a stray percent a filter due (0.3.3)."""
+    dev = a_device(hass, "Pool filter pump")
+    eid = an_entity(hass, dev, domain, "x", suggested_object_id="pool_filter_pump_x", **own)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    hass.states.async_set(eid, state, attrs)
+    await settle(hass)
+    assert sent(aioclient_mock) == []
+
+
+@pytest.mark.parametrize(
+    "own",
+    [
+        {"original_name": "Filter life", "has_entity_name": True},
+        # an older integration puts the device's name in front
+        {"original_name": "Filter Filter life"},
+    ],
+)
+async def test_a_filter_on_a_device_named_filter_still_sends(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, own
+) -> None:
+    """Setting the device's name aside leaves the entity's own words (0.3.3)."""
+    dev = a_device(hass, "Filter")
+    life = an_entity(hass, dev, "sensor", "life", **own)
     aioclient_mock.post(MCP_URL, json=OK)
     await set_up(hass, config_entry)
     hass.states.async_set(life, "8", {"unit_of_measurement": "%"})
@@ -285,7 +338,7 @@ async def test_a_leak_sensor_named_filter_sends_no_filter_reading(
 async def test_a_water_filter_with_its_own_leak_sensor_still_sends_its_filter(
     hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, domain, own, state, attrs, level
 ) -> None:
-    """The leak guard keeps real water filters working (0.3.2)."""
+    """A water filter beside a leak sensor is still a filter (0.3.2)."""
     dev = a_device(hass, "Drinking water filter")
     wet = an_entity(hass, dev, "binary_sensor", "leak", translation_key="leak", original_name="Leak detected", original_device_class="moisture", has_entity_name=True)
     life = an_entity(hass, dev, domain, "life", suggested_object_id="drinking_water_filter_life", **own)
