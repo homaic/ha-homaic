@@ -188,16 +188,76 @@ async def test_an_alarm_named_filter_sends_no_filter_reading(
     dev = a_device(hass, "Furnace filter closet alarm")
     alarm = an_entity(hass, dev, "binary_sensor", "alarm", original_device_class=alarm_class)
     er.async_get(hass).async_update_entity(alarm, **owner_did)
-    # on an alarm built with ESPHome the owner types the fault's own name too
-    fault = an_entity(hass, dev, "binary_sensor", "fault", original_name="Filter closet fault", has_entity_name=True)
+    # on an alarm built with ESPHome the owner types the names too, and an untyped percent counts by its name
+    level = an_entity(hass, dev, "sensor", "level", original_name="Filter closet smoke level", has_entity_name=True)
     battery = an_entity(hass, dev, "sensor", "batt", original_name="Battery")
     aioclient_mock.post(MCP_URL, json=OK)
     await set_up(hass, config_entry)
-    hass.states.async_set(fault, "on", {"device_class": "problem"})
+    hass.states.async_set(level, "4", {"unit_of_measurement": "%"})
     hass.states.async_set(battery, "9", BATTERY)
     await settle(hass)
     # the alarm's low battery is still a job
     assert [(s["device_id"], s["kind"]) for call in sent(aioclient_mock) for s in call] == [(dev, "battery")]
+
+
+@pytest.mark.parametrize(
+    ("name", "device_class"),
+    [
+        ("Furnace filter door", None),
+        ("Filter closet motion", None),
+        ("Filter closet smoke", None),
+        ("Filter closet CO", None),
+        ("Water heater filter gas", "problem"),
+        ("Water filter flood", "problem"),
+        # a due word does not excuse the rest of the name
+        ("Filter change door", None),
+        ("Replace filter closet smoke", "problem"),
+        ("Filter change 门", None),
+        # no due word: any sensor could carry this name
+        ("Water filter", "problem"),
+        ("Filter", None),
+    ],
+)
+async def test_an_untyped_sensor_its_owner_named_filter_sends_nothing(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, name, device_class
+) -> None:
+    """The README's never-sent line holds for a name typed in ESPHome or MQTT, which give no key (0.3.4)."""
+    dev = a_device(hass, "Utility room node")
+    eid = an_entity(hass, dev, "binary_sensor", "x", original_name=name, original_device_class=device_class, has_entity_name=True)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    for state in ("on", "off"):
+        hass.states.async_set(eid, state, {"device_class": device_class})
+        await settle(hass)
+    assert sent(aioclient_mock) == []
+
+
+@pytest.mark.parametrize(
+    ("device", "own", "device_class"),
+    [
+        # IKEA's Starkvind through Zigbee2MQTT
+        ("Bedroom purifier", {"original_name": "Replace filter", "has_entity_name": True}, None),
+        # Advantage Air
+        ("Living room", {"original_name": "Filter", "has_entity_name": True}, "problem"),
+        # community integrations: Bestway, Mill, Ramses, and Easy Controls, which puts the device's name in front
+        ("Spa", {"original_name": "Pool Filter Change Required", "has_entity_name": True}, None),
+        ("Kitchen food recycler", {"original_name": "Replace Charcoal Filter", "has_entity_name": True}, "problem"),
+        ("Ventilation unit", {"original_name": "Filter dirty", "has_entity_name": True}, "problem"),
+        ("Attic ventilation", {"original_name": "Attic ventilation filter change"}, "problem"),
+    ],
+)
+async def test_a_real_filter_alert_with_no_key_still_sends(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, device, own, device_class
+) -> None:
+    """Keeping owner-named sensors silent does not silence real filters (0.3.4)."""
+    dev = a_device(hass, device)
+    eid = an_entity(hass, dev, "binary_sensor", "x", original_device_class=device_class, **own)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    for state in ("on", "off"):
+        hass.states.async_set(eid, state, {"device_class": device_class})
+        await settle(hass)
+    assert [(s["device_id"], s["kind"], s["cleared"]) for call in sent(aioclient_mock) for s in call] == [(dev, "filter", False), (dev, "filter", True)]
 
 
 async def test_a_purifier_that_measures_carbon_monoxide_still_sends_its_filter(

@@ -11,7 +11,7 @@ TOKEN_URL: Final = f"{ISSUER}/v1/token"
 BRING_IN_URL: Final = f"{ISSUER}/inventory/bring-in"
 MCP_URL: Final = "https://mcp.homaic.io/v1/mcp"
 
-# The name Homaic shows on its consent page and under Settings, Your AI.
+# The name Homaic shows on its consent page and under Settings, AI.
 CLIENT_NAME: Final = "Home Assistant"
 TOOL: Final = "devices_offer"
 # a battery low or a filter due (signals.py)

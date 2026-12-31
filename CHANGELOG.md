@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+
+- An on/off sensor with no type, whose own name you typed in ESPHome or MQTT, such as Filter closet smoke or Furnace filter door, is no longer sent as a filter due. Without a key from its integration, such a sensor counts only when its name says just that a filter needs replacing or cleaning, such as Replace filter or Filter dirty.
+
 ## 0.3.3
 
 - A fault or a percent on a device with "filter" in its name, such as a smart plug called Pool filter pump, is no longer sent as a filter due. A filter counts when its integration calls it a filter, whatever the device or the entity id is called.
