@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- A fault or a percent on a device with "filter" in its name, such as a smart plug called Pool filter pump, is no longer sent as a filter due. A filter counts when its integration calls it a filter, whatever the device or the entity id is called.
+- A DROP water filter's cartridges are sent when due, whatever the device is called.
+
 ## 0.3.2
 
 - A Samsung water filter or range hood filter from SmartThings is sent as due when it is worn out (90% used or more), no longer when it is new.

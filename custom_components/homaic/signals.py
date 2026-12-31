@@ -45,8 +45,8 @@ FILTER_BINARY_CLASSES = frozenset({None, "problem"})
 ALARM_CLASSES = frozenset({"smoke", "carbon_monoxide", "gas", "heat"})
 # SmartThings: percent used, so 100 is a worn-out filter; every other filter percent is read as life left
 FILTER_USED_KEYS = frozenset({"water_filter_usage", "hood_filter_usage"})
-# DROP's reverse osmosis filter names its filters only "Cartridge 1" (key cart1), beside its own leak sensor
-OWN_FILTER_WORDS = ("filter", "cart")
+# filters whose key does not say filter: DROP's reverse osmosis cartridges and Ecovacs' dust bin filter
+FILTER_KEYS = frozenset({"cart1", "cart2", "cart3", "lifespan_dust_case_heap"})
 
 
 def _level(state: State) -> float | None:
@@ -56,11 +56,24 @@ def _level(state: State) -> float | None:
         return None
 
 
-def _words(entry: er.RegistryEntry) -> str:
-    return " ".join(filter(None, (entry.entity_id, entry.translation_key, entry.original_name))).lower()
+def is_own_filter(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
+    """Whether the integration itself calls the entity a filter, whatever the owner named the device.
+
+    The entity id never counts: it follows the owner's name for the device, so
+    a plug named Pool filter pump has "filter" in the id of its overheating fault.
+    """
+    own = entry.translation_key
+    if own is None:
+        own = (entry.original_name or "").lower()
+        device = dr.async_get(hass).async_get(entry.device_id)
+        # without has_entity_name, the original name holds the device's name, which can be the owner's;
+        # only once, so "Filter Filter life" on a device named Filter still says filter
+        if not entry.has_entity_name and device and device.name:
+            own = own.replace(device.name.lower(), "", 1)
+    return own in FILTER_KEYS or ("filter" in own and "leak" not in own)
 
 
-def reading_of(entry: er.RegistryEntry, state: State | None) -> tuple[str, bool, int | None] | None:
+def reading_of(hass: HomeAssistant, entry: er.RegistryEntry, state: State | None) -> tuple[str, bool, int | None] | None:
     """(kind, crossed, level) for an entity Homaic watches; None for any other.
 
     crossed is True past the line, False back over it, and the entity is left
@@ -70,14 +83,13 @@ def reading_of(entry: er.RegistryEntry, state: State | None) -> tuple[str, bool,
     if state is None or entry.device_id is None or entry.disabled_by is not None:
         return None
     dc = state.attributes.get("device_class")
-    words = _words(entry)
 
     if entry.domain == "sensor":
         if state.attributes.get("unit_of_measurement") != PERCENTAGE:
             return None
         if dc == "battery":
             kind, line = "battery", BATTERY_LOW
-        elif dc is None and "filter" in words:
+        elif dc is None and is_own_filter(hass, entry):
             kind, line = "filter", FILTER_DUE
         else:
             return None
@@ -98,7 +110,7 @@ def reading_of(entry: er.RegistryEntry, state: State | None) -> tuple[str, bool,
     if entry.domain == "binary_sensor":
         if dc == "battery":
             kind = "battery"
-        elif dc in FILTER_BINARY_CLASSES and "filter" in words:
+        elif dc in FILTER_BINARY_CLASSES and is_own_filter(hass, entry):
             kind = "filter"
         else:
             return None
@@ -121,29 +133,6 @@ def is_alarm(reg: er.EntityRegistry, device_id: str) -> bool:
     )
 
 
-def is_leak_sensor(reg: er.EntityRegistry, device_id: str) -> bool:
-    """Whether a device can report a water leak, by class or by name.
-
-    The name counts because homee gives its leak alarm the class problem.
-    """
-    return any(
-        (e.domain == "binary_sensor" and "moisture" in (e.device_class, e.original_device_class)) or "leak" in _words(e)
-        for e in er.async_entries_for_device(reg, device_id, include_disabled_entities=True)
-    )
-
-
-def is_own_filter(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
-    """Whether the integration itself calls the entity a filter, whatever the owner named the device."""
-    own = entry.translation_key
-    if own is None:
-        own = (entry.original_name or "").lower()
-        device = dr.async_get(hass).async_get(entry.device_id)
-        # without has_entity_name, the original name starts with the device's name, which can be the owner's
-        if not entry.has_entity_name and device and device.name:
-            own = own.replace(device.name.lower(), "")
-    return "leak" not in own and any(w in own for w in OWN_FILTER_WORDS)
-
-
 def readings(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
     """What each watched device reads now, one per device and kind.
 
@@ -154,15 +143,13 @@ def readings(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
     reg = er.async_get(hass)
     for entry in reg.entities.values():
         state = hass.states.get(entry.entity_id)
-        r = reading_of(entry, state)
+        r = reading_of(hass, entry, state)
         if r is None:
             continue
         kind, crossed, level = r
-        # "filter" can come from the name the owner gave an alarm or a leak sensor, and its fault is not a filter
-        # due. A water filter can hold a leak sensor too, so there an entity that is itself a filter still counts.
-        if kind == "filter" and (
-            is_alarm(reg, entry.device_id) or (is_leak_sensor(reg, entry.device_id) and not is_own_filter(hass, entry))
-        ):
+        # is_own_filter does not cover this: ESPHome and MQTT have no key, so on a hand-built alarm the owner's words
+        # name the entity itself ("Filter closet fault")
+        if kind == "filter" and is_alarm(reg, entry.device_id):
             continue
         key = f"{entry.device_id}|{kind}"
         at = state.last_changed
@@ -229,7 +216,7 @@ class SignalWatch:
         if entry is None:
             return
         old, new = event.data.get("old_state"), event.data.get("new_state")
-        if reading_of(entry, new) is not None or reading_of(entry, old) is not None:
+        if reading_of(self.hass, entry, new) is not None or reading_of(self.hass, entry, old) is not None:
             self._soon()
 
     @callback
