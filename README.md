@@ -5,6 +5,7 @@ Send your Home Assistant's devices to your [Homaic](https://homaic.io) house. Ea
 ## Install
 
 1. In Home Assistant: Settings, Marketplace, Add from link, then `homaic/ha-homaic`.
+   Add from link needs a GitHub account connected in Home Assistant first. If none is connected, Home Assistant asks you to connect one when you select Add.
    On a Home Assistant older than 2026.11, use HACS: Custom repositories, `homaic/ha-homaic`, type Integration.
 2. Install Homaic, then restart Home Assistant.
 3. Settings, Devices & services, Add integration, Homaic.
@@ -24,7 +25,7 @@ When a battery runs low (15% or under) or a filter is due (10% of its life or un
 
 ## Sign out
 
-Remove the integration in Home Assistant, and disconnect Home Assistant in Homaic under Settings, Your AI.
+Remove the integration in Home Assistant, and disconnect Home Assistant in Homaic under Settings, AI.
 
 ## License
 
