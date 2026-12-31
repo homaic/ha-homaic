@@ -240,7 +240,7 @@ async def test_a_samsung_water_filter_is_due_when_worn_not_when_new(
         # homee gives a leak as a problem, not as moisture
         {"translation_key": "leak_alarm", "original_name": "Leak", "original_device_class": "problem", "has_entity_name": True},
         # homee shows the name the owner gave the leak itself
-        {"translation_key": "leak_alarm", "original_name": "Water filter", "original_device_class": "problem", "has_entity_name": True},
+        {"translation_key": "leak_alarm", "original_name": "Water filter", "original_device_class": "problem", "has_entity_name": True, "suggested_object_id": "under_sink_water_filter_water_filter"},
         # MQTT gives no key, and the name can say both
         {"original_name": "Water filter leak", "original_device_class": "problem", "has_entity_name": True},
         {"translation_key": "flood", "original_name": "Flood", "original_device_class": "moisture", "has_entity_name": True, "suggested_object_id": "under_sink_water_filter_flood"},
