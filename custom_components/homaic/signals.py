@@ -18,7 +18,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_STATE_CHANGED, PERCENTAGE, STATE_ON
 from homeassistant.core import CoreState, Event, HomeAssistant, State, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 
@@ -43,6 +43,10 @@ FILTER_BINARY_CLASSES = frozenset({None, "problem"})
 # binary_sensor only: as a sensor, gas is a meter and carbon monoxide can be an
 # air purifier's own reading, and those devices have real filters
 ALARM_CLASSES = frozenset({"smoke", "carbon_monoxide", "gas", "heat"})
+# SmartThings: percent used, so 100 is a worn-out filter; every other filter percent is read as life left
+FILTER_USED_KEYS = frozenset({"water_filter_usage", "hood_filter_usage"})
+# DROP's reverse osmosis filter names its filters only "Cartridge 1" (key cart1), beside its own leak sensor
+OWN_FILTER_WORDS = ("filter", "cart")
 
 
 def _level(state: State) -> float | None:
@@ -52,16 +56,21 @@ def _level(state: State) -> float | None:
         return None
 
 
+def _words(entry: er.RegistryEntry) -> str:
+    return " ".join(filter(None, (entry.entity_id, entry.translation_key, entry.original_name))).lower()
+
+
 def reading_of(entry: er.RegistryEntry, state: State | None) -> tuple[str, bool, int | None] | None:
     """(kind, crossed, level) for an entity Homaic watches; None for any other.
 
     crossed is True past the line, False back over it, and the entity is left
-    out (None) between the two or while it reads unknown or unavailable.
+    out (None) between the two or while it reads unknown or unavailable. A
+    filter's level is always life left, also when the device counts use.
     """
     if state is None or entry.device_id is None or entry.disabled_by is not None:
         return None
     dc = state.attributes.get("device_class")
-    words = " ".join(filter(None, (entry.entity_id, entry.translation_key, entry.original_name))).lower()
+    words = _words(entry)
 
     if entry.domain == "sensor":
         if state.attributes.get("unit_of_measurement") != PERCENTAGE:
@@ -75,6 +84,11 @@ def reading_of(entry: er.RegistryEntry, state: State | None) -> tuple[str, bool,
         level = _level(state)
         if level is None or not 0 <= level <= 100:
             return None
+        if kind == "filter" and entry.translation_key in FILTER_USED_KEYS:
+            left = round(100 - level)
+            if level >= 100 - FILTER_DUE:
+                return kind, True, left
+            return (kind, False, left) if level <= BACK_OVER else None
         if level <= line:
             return kind, True, round(level)
         if level > BACK_OVER:
@@ -107,6 +121,29 @@ def is_alarm(reg: er.EntityRegistry, device_id: str) -> bool:
     )
 
 
+def is_leak_sensor(reg: er.EntityRegistry, device_id: str) -> bool:
+    """Whether a device can report a water leak, by class or by name.
+
+    The name counts because homee gives its leak alarm the class problem.
+    """
+    return any(
+        (e.domain == "binary_sensor" and "moisture" in (e.device_class, e.original_device_class)) or "leak" in _words(e)
+        for e in er.async_entries_for_device(reg, device_id, include_disabled_entities=True)
+    )
+
+
+def is_own_filter(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
+    """Whether the integration itself calls the entity a filter, whatever the owner named the device."""
+    own = entry.translation_key
+    if own is None:
+        own = (entry.original_name or "").lower()
+        device = dr.async_get(hass).async_get(entry.device_id)
+        # without has_entity_name, the original name starts with the device's name, which can be the owner's
+        if not entry.has_entity_name and device and device.name:
+            own = own.replace(device.name.lower(), "")
+    return "leak" not in own and any(w in own for w in OWN_FILTER_WORDS)
+
+
 def readings(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
     """What each watched device reads now, one per device and kind.
 
@@ -121,8 +158,11 @@ def readings(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
         if r is None:
             continue
         kind, crossed, level = r
-        # "filter" can come from the name the owner gave an alarm, and its fault is not a filter due
-        if kind == "filter" and is_alarm(reg, entry.device_id):
+        # "filter" can come from the name the owner gave an alarm or a leak sensor, and its fault is not a filter
+        # due. A water filter can hold a leak sensor too, so there an entity that is itself a filter still counts.
+        if kind == "filter" and (
+            is_alarm(reg, entry.device_id) or (is_leak_sensor(reg, entry.device_id) and not is_own_filter(hass, entry))
+        ):
             continue
         key = f"{entry.device_id}|{kind}"
         at = state.last_changed

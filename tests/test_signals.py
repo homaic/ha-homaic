@@ -63,6 +63,13 @@ async def set_up(hass: HomeAssistant, entry) -> None:
         ("sensor", {"device_class": "battery", "unit_of_measurement": "V"}, "2.1", {}, None),
         ("sensor", {"unit_of_measurement": "%"}, "8", {"translation_key": "filter_life"}, ("filter", True, 8)),
         ("sensor", {"unit_of_measurement": "%"}, "8", {"translation_key": "humidity"}, None),
+        # SmartThings counts use up to 100: due at 90 used, back at 50, and the level sent is life left (0.3.2)
+        ("sensor", {"unit_of_measurement": "%"}, "90", {"translation_key": "water_filter_usage"}, ("filter", True, 10)),
+        ("sensor", {"unit_of_measurement": "%"}, "89", {"translation_key": "water_filter_usage"}, None),
+        ("sensor", {"unit_of_measurement": "%"}, "51", {"translation_key": "water_filter_usage"}, None),
+        ("sensor", {"unit_of_measurement": "%"}, "50", {"translation_key": "water_filter_usage"}, ("filter", False, 50)),
+        ("sensor", {"unit_of_measurement": "%"}, "100", {"translation_key": "hood_filter_usage"}, ("filter", True, 0)),
+        ("sensor", {"unit_of_measurement": "%"}, "3", {"translation_key": "hood_filter_usage"}, ("filter", False, 97)),
         ("binary_sensor", {"device_class": "battery"}, "on", {}, ("battery", True, None)),
         ("binary_sensor", {"device_class": "problem"}, "on", {"translation_key": "replace_filter"}, ("filter", True, None)),
         # never a job: the alarm and Home Assistant own these
@@ -199,6 +206,95 @@ async def test_a_purifier_that_measures_carbon_monoxide_still_sends_its_filter(
     hass.states.async_set(life, "8", {"unit_of_measurement": "%"})
     await settle(hass)
     assert [(s["device_id"], s["kind"], s["level"]) for call in sent(aioclient_mock) for s in call] == [(dev, "filter", 8)]
+
+
+async def test_a_samsung_water_filter_is_due_when_worn_not_when_new(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send
+) -> None:
+    """SmartThings' fridge gives percent used beside a replace status: 100 is worn out (0.3.2)."""
+    dev = a_device(hass, "Refrigerator")
+    usage = an_entity(hass, dev, "sensor", "usage", translation_key="water_filter_usage", original_name="Water filter usage", has_entity_name=True)
+    status = an_entity(hass, dev, "binary_sensor", "status", translation_key="filter_status", original_name="Filter status", has_entity_name=True)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+
+    hass.states.async_set(usage, "3", {"unit_of_measurement": "%"})
+    hass.states.async_set(status, "off", {"device_class": "problem"})
+    await settle(hass)
+    assert sent(aioclient_mock) == []
+
+    hass.states.async_set(usage, "100", {"unit_of_measurement": "%"})
+    hass.states.async_set(status, "on", {"device_class": "problem"})
+    await settle(hass)
+    assert [(s["kind"], s["level"], s["cleared"]) for s in sent(aioclient_mock)[-1]] == [("filter", 0, False)]
+
+    hass.states.async_set(usage, "0", {"unit_of_measurement": "%"})
+    hass.states.async_set(status, "off", {"device_class": "problem"})
+    await settle(hass)
+    assert [(s["kind"], s["level"], s["cleared"]) for s in sent(aioclient_mock)[-1]] == [("filter", 100, True)]
+
+
+@pytest.mark.parametrize(
+    "leak",
+    [
+        # homee gives a leak as a problem, not as moisture
+        {"translation_key": "leak_alarm", "original_name": "Leak", "original_device_class": "problem", "has_entity_name": True},
+        # homee shows the name the owner gave the leak itself
+        {"translation_key": "leak_alarm", "original_name": "Water filter", "original_device_class": "problem", "has_entity_name": True, "suggested_object_id": "under_sink_water_filter_water_filter"},
+        # MQTT gives no key, and the name can say both
+        {"original_name": "Water filter leak", "original_device_class": "problem", "has_entity_name": True},
+        {"translation_key": "flood", "original_name": "Flood", "original_device_class": "moisture", "has_entity_name": True, "suggested_object_id": "under_sink_water_filter_flood"},
+        # an older integration puts the device's name in front
+        {"original_name": "Under-sink water filter Leak", "original_device_class": "problem"},
+    ],
+)
+async def test_a_leak_sensor_named_filter_sends_no_filter_reading(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, leak
+) -> None:
+    """Nothing on a leak sensor is a filter due because of the owner's name for it (0.3.2)."""
+    dev = a_device(hass, "Under-sink water filter")
+    wet = an_entity(hass, dev, "binary_sensor", "leak", **{"suggested_object_id": "under_sink_water_filter_leak", **leak})
+    own = {"has_entity_name": True} if leak.get("has_entity_name") else {}
+    prefix = "" if own else "Under-sink water filter "
+    fault = an_entity(hass, dev, "binary_sensor", "fault", original_name=f"{prefix}Malfunction", suggested_object_id="under_sink_water_filter_malfunction", **own)
+    signal = an_entity(hass, dev, "sensor", "signal", original_name=f"{prefix}Link quality", suggested_object_id="under_sink_water_filter_link_quality", **own)
+    battery = an_entity(hass, dev, "sensor", "batt", original_name=f"{prefix}Battery", **own)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    hass.states.async_set(wet, "on", {"device_class": leak["original_device_class"]})
+    hass.states.async_set(fault, "on", {"device_class": "problem"})
+    hass.states.async_set(signal, "4", {"unit_of_measurement": "%"})
+    hass.states.async_set(battery, "9", BATTERY)
+    await settle(hass)
+    # its low battery is still a job
+    assert [(s["device_id"], s["kind"]) for call in sent(aioclient_mock) for s in call] == [(dev, "battery")]
+
+
+@pytest.mark.parametrize(
+    ("domain", "own", "state", "attrs", "level"),
+    [
+        # DROP's reverse osmosis filter
+        ("sensor", {"translation_key": "cart1", "original_name": "Cartridge 1 life remaining", "has_entity_name": True}, "8", {"unit_of_measurement": "%"}, 8),
+        # homee
+        ("binary_sensor", {"translation_key": "replace_filter", "original_name": "Replace filter", "has_entity_name": True}, "on", {"device_class": "problem"}, None),
+        # no key, and an older integration that puts the device's name in front
+        ("sensor", {"original_name": "Filter life", "has_entity_name": True}, "8", {"unit_of_measurement": "%"}, 8),
+        ("sensor", {"original_name": "Drinking water filter Filter life"}, "8", {"unit_of_measurement": "%"}, 8),
+    ],
+)
+async def test_a_water_filter_with_its_own_leak_sensor_still_sends_its_filter(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, domain, own, state, attrs, level
+) -> None:
+    """The leak guard keeps real water filters working (0.3.2)."""
+    dev = a_device(hass, "Drinking water filter")
+    wet = an_entity(hass, dev, "binary_sensor", "leak", translation_key="leak", original_name="Leak detected", original_device_class="moisture", has_entity_name=True)
+    life = an_entity(hass, dev, domain, "life", suggested_object_id="drinking_water_filter_life", **own)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    hass.states.async_set(wet, "on", {"device_class": "moisture"})
+    hass.states.async_set(life, state, attrs)
+    await settle(hass)
+    assert [(s["device_id"], s["kind"], s["level"]) for call in sent(aioclient_mock) for s in call] == [(dev, "filter", level)]
 
 
 async def test_a_burst_goes_as_one_call(hass: HomeAssistant, config_entry, aioclient_mock, no_first_send) -> None:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- A Samsung water filter or range hood filter from SmartThings is sent as due when it is worn out (90% used or more), no longer when it is new.
+- A water leak sensor with "filter" in its name, such as one under a water filter, no longer sends its leak or a fault as a filter due. Water filters with their own leak sensor still send theirs.
+
 ## 0.3.1
 
 - A fault on a smoke, carbon monoxide, gas or heat alarm is no longer sent as a filter due when the alarm's name has "filter" in it. Its low battery still becomes a job.
