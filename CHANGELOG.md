@@ -6,6 +6,7 @@
 - A percent with no type, whose own name you typed in ESPHome or MQTT, such as Filter closet gas or Filter closet smoke level, is no longer sent as a filter's life. Without a key from its integration, a percent counts only when its name says just that it is a filter's life, such as Filter life or HEPA filter remaining.
 - A Tuya Qingfeng air purifier counts filter use, not life left. Its filter is now sent as due when it is worn out, no longer when it is new. Other Tuya purifiers are read as before.
 - Home Assistant 2026.9 and later no longer log warnings that ask you to report Homaic. The same fields are sent.
+- In Home Assistant's Marketplace, Homaic is listed under Productivity & information and can be found with the Cloud filter.
 
 ## 0.3.4
 
