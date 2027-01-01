@@ -5,12 +5,14 @@ a line is crossed and one when the reading is back: the device's own number,
 which of the two it is, the percent, and when. Nothing else leaves: no
 entity ids or names, no other state, no history. Water leaks, smoke, CO, gas,
 doors, locks and motion are never sent; Home Assistant and the alarm own those
-moments.
+moments. One with no Home Assistant type is known only by its name, so an on/off
+name must say that a filter needs replacing or cleaning, and nothing else.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
@@ -47,6 +49,18 @@ ALARM_CLASSES = frozenset({"smoke", "carbon_monoxide", "gas", "heat"})
 FILTER_USED_KEYS = frozenset({"water_filter_usage", "hood_filter_usage"})
 # filters whose key does not say filter: DROP's reverse osmosis cartridges and Ecovacs' dust bin filter
 FILTER_KEYS = frozenset({"cart1", "cart2", "cart3", "lifespan_dust_case_heap"})
+# An on/off sensor with no key may carry a name its owner typed, such as "Filter closet smoke" or "Furnace filter door".
+# It is a filter alert only when every word is listed here and one says the filter is due. Words are allowed, not
+# blocked, so a place or an alarm nobody thought of stays silent. Never add a place, or a word a door, motion, smoke,
+# gas or leak sensor's name would use.
+FILTER_DUE_WORDS = frozenset(
+    {"change", "clean", "cleaning", "clogged", "dirty", "due", "expired", "replace", "replacement", "worn"}
+)
+FILTER_ALERT_WORDS = FILTER_DUE_WORDS | {
+    "filter", "filters",
+    "activated", "air", "carbon", "charcoal", "coarse", "dust", "fine", "grease", "hepa", "pool", "water",
+    "alert", "is", "needed", "needs", "now", "reminder", "required", "soon", "warning",
+}  # fmt: skip
 
 
 def _level(state: State) -> float | None:
@@ -56,21 +70,40 @@ def _level(state: State) -> float | None:
         return None
 
 
-def is_own_filter(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
-    """Whether the integration itself calls the entity a filter, whatever the owner named the device.
+def own_words(hass: HomeAssistant, entry: er.RegistryEntry) -> str:
+    """The integration's key for the entity, or without one the entity's own name, less the device's.
 
     The entity id never counts: it follows the owner's name for the device, so
     a plug named Pool filter pump has "filter" in the id of its overheating fault.
     """
-    own = entry.translation_key
-    if own is None:
-        own = (entry.original_name or "").lower()
-        device = dr.async_get(hass).async_get(entry.device_id)
-        # without has_entity_name, the original name holds the device's name, which can be the owner's;
-        # only once, so "Filter Filter life" on a device named Filter still says filter
-        if not entry.has_entity_name and device and device.name:
-            own = own.replace(device.name.lower(), "", 1)
+    if entry.translation_key is not None:
+        return entry.translation_key
+    own = (entry.original_name or "").lower()
+    device = dr.async_get(hass).async_get(entry.device_id)
+    # without has_entity_name, the original name holds the device's name, which can be the owner's;
+    # only once, so "Filter Filter life" on a device named Filter still says filter
+    if not entry.has_entity_name and device and device.name:
+        own = own.replace(device.name.lower(), "", 1)
+    return own
+
+
+def is_own_filter(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
+    """Whether the integration itself calls the entity a filter, whatever the owner named the device."""
+    own = own_words(hass, entry)
     return own in FILTER_KEYS or ("filter" in own and "leak" not in own)
+
+
+def is_filter_alert(hass: HomeAssistant, entry: er.RegistryEntry, device_class: str | None) -> bool:
+    """Whether an on/off entity says a filter is due."""
+    if device_class not in FILTER_BINARY_CLASSES or not is_own_filter(hass, entry):
+        return False
+    if entry.translation_key is not None:
+        return True
+    words = set(re.findall(r"[^\W\d_]+", own_words(hass, entry)))
+    # Advantage Air's alert is a problem named only "Filter"
+    if words == {"filter"}:
+        return device_class == "problem"
+    return words <= FILTER_ALERT_WORDS and not words.isdisjoint(FILTER_DUE_WORDS)
 
 
 def reading_of(hass: HomeAssistant, entry: er.RegistryEntry, state: State | None) -> tuple[str, bool, int | None] | None:
@@ -110,7 +143,7 @@ def reading_of(hass: HomeAssistant, entry: er.RegistryEntry, state: State | None
     if entry.domain == "binary_sensor":
         if dc == "battery":
             kind = "battery"
-        elif dc in FILTER_BINARY_CLASSES and is_own_filter(hass, entry):
+        elif is_filter_alert(hass, entry, dc):
             kind = "filter"
         else:
             return None
@@ -148,7 +181,7 @@ def readings(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
             continue
         kind, crossed, level = r
         # is_own_filter does not cover this: ESPHome and MQTT have no key, so on a hand-built alarm the owner's words
-        # name the entity itself ("Filter closet fault")
+        # name a percent itself ("Filter closet smoke level")
         if kind == "filter" and is_alarm(reg, entry.device_id):
             continue
         key = f"{entry.device_id}|{kind}"
