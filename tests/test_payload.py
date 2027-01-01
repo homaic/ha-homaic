@@ -12,9 +12,10 @@ from homeassistant.helpers import (
     floor_registry as fr,
 )
 from homeassistant.helpers.entity import EntityCategory
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homaic.payload import build_payload
+
+from .kit import MockConfigEntry
 
 MAC = "aa:bb:cc:dd:ee:ff"
 IDENT = "hue-bridge-identifier-0042"

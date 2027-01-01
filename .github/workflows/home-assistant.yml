@@ -1,0 +1,44 @@
+name: New Home Assistant versions
+
+on:
+  schedule:
+    # daily, two hours after Home Assistant's usual release time
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/ha_versions.py
+      - .github/workflows/home-assistant.yml
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.ha.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: ha
+        run: python3 .github/ha_versions.py recent | tee -a "$GITHUB_OUTPUT"
+
+  tests:
+    name: Home Assistant ${{ matrix.ha.version }}
+    needs: versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ha: ${{ fromJSON(needs.versions.outputs.versions) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.ha.python }}
+      - run: pip install "pytest-homeassistant==${{ matrix.ha.version }}"
+      - run: pytest

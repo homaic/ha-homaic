@@ -11,12 +11,12 @@ from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.homaic import RENEW
 from custom_components.homaic.const import DOMAIN, MCP_URL, TOKEN_URL
 
 from .conftest import REFRESH, jwt_for, USER
+from .kit import async_fire_time_changed
 
 NEW_REFRESH = "refresh-sentinel-renewed"
 

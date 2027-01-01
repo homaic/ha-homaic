@@ -7,14 +7,15 @@ from datetime import timedelta
 
 import pytest
 
-from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EntityCategory
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.homaic.const import DOMAIN, MCP_URL
 from custom_components.homaic.signals import reading_of
+
+from .kit import MockConfigEntry, async_fire_time_changed
 
 OK = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": json.dumps({"kept": 1})}]}}
 BATTERY = {"device_class": "battery", "unit_of_measurement": "%"}
@@ -606,6 +607,28 @@ async def test_what_was_told_survives_a_restart(hass: HomeAssistant, config_entr
     await hass.async_block_till_done()
     await settle(hass, timedelta(seconds=60))
     assert len(sent(aioclient_mock)) == 1
+
+
+async def test_reload_after_home_assistant_started_logs_no_error(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, caplog
+) -> None:
+    eid = an_entity(hass, a_device(hass), "sensor", "batt")
+    hass.states.async_set(eid, "9", BATTERY)
+    aioclient_mock.post(MCP_URL, json=OK)
+    hass.set_state(CoreState.starting)
+    await set_up(hass, config_entry)
+    await settle(hass)
+    assert sent(aioclient_mock) == []  # still starting: it waits
+
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    await settle(hass, timedelta(seconds=22))
+    assert len(sent(aioclient_mock)) == 1
+
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert "Unable to remove unknown job listener" not in caplog.text
 
 
 async def test_signed_out_asks_for_sign_in(hass: HomeAssistant, config_entry, aioclient_mock, no_first_send) -> None:

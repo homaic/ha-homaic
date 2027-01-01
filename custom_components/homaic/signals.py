@@ -20,9 +20,10 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_STATE_CHANGED, PERCENTAGE, STATE_ON
-from homeassistant.core import CoreState, Event, HomeAssistant, State, callback
+from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, SIGNAL_TOOL
@@ -271,10 +272,7 @@ class SignalWatch:
         self.sent = await self.store.async_load() or {}
         self._unsubs.append(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._changed))
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, RETRY))
-        if self.hass.state is CoreState.running:
-            self._soon()
-        else:
-            self._unsubs.append(self.hass.bus.async_listen_once("homeassistant_started", lambda _e: self._soon()))
+        self._unsubs.append(async_at_started(self.hass, self._started))
 
     @callback
     def async_stop(self) -> None:
@@ -293,6 +291,10 @@ class SignalWatch:
         old, new = event.data.get("old_state"), event.data.get("new_state")
         if reading_of(self.hass, entry, new) is not None or reading_of(self.hass, entry, old) is not None:
             self._soon()
+
+    @callback
+    def _started(self, _hass: HomeAssistant) -> None:
+        self._soon()
 
     @callback
     def _tick(self, _now: datetime) -> None:
