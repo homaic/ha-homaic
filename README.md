@@ -24,7 +24,7 @@ Homaic takes up to 2,000 devices in one send.
 
 When a battery runs low (15% or under) or a filter is due (10% of its life or under), Home Assistant tells Homaic, so the job is written down on that thing: the device's own number, which of the two it is, the percent, and when. It tells Homaic again when the reading is back, and the job closes. Water leaks, smoke, carbon monoxide, gas, doors, locks and motion are never sent.
 
-Home Assistant has no filter type, so a sensor with no type is read as a filter by what its integration calls it, or else by its own name. An on/off sensor known only by its name counts when the name says just that a filter needs replacing or cleaning, such as "Replace filter" or "Filter dirty", or when it is marked as a problem and named only "Filter". "Filter closet smoke" and "Furnace filter door" do not count. A percent with no type counts when its own name says filter, so give a gas or smoke level its type in Home Assistant.
+Home Assistant has no filter type, so a sensor with no type is read as a filter by what its integration calls it, or else by its own name. An on/off sensor known only by its name counts when the name says just that a filter needs replacing or cleaning, such as "Replace filter" or "Filter dirty", or when it is marked as a problem and named only "Filter". "Filter closet smoke" and "Furnace filter door" do not count. A percent known only by its name counts when the name says just that it is a filter's life, such as "Filter life" or "HEPA filter remaining". "Filter closet gas" does not count. A sensor that says a filter is installed or switched on is never sent.
 
 ## Sign out
 

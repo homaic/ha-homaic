@@ -27,7 +27,29 @@ def _value(v: Any) -> Any:
     return getattr(v, "value", v)
 
 
+def _devices(hass: HomeAssistant) -> list[dr.DeviceEntry]:
+    """Every device, by id.
+
+    Iterated, the registry gives device entries from Home Assistant 2026.9 and
+    ids before it; its mapping methods, such as values(), stop working in 2027.9.
+    """
+    registry = dr.async_get(hass)
+    return sorted((registry.async_get(d) if isinstance(d, str) else d for d in registry.devices), key=lambda d: d.id)
+
+
+def _entries(d: dr.DeviceEntry) -> tuple[str | None, list[str]]:
+    """The device's primary config entry, and all of them.
+
+    A device belongs to one config entry from Home Assistant 2026.8, and to
+    any number before it. Reading the older fields stops working in 2027.10.
+    """
+    if hasattr(d, "config_entry_id"):
+        return d.config_entry_id, [d.config_entry_id]
+    return d.primary_config_entry, sorted(d.config_entries)
+
+
 def _device(d: dr.DeviceEntry) -> dict[str, Any]:
+    primary, entries = _entries(d)
     return {
         "id": d.id,
         "name": d.name,
@@ -42,19 +64,19 @@ def _device(d: dr.DeviceEntry) -> dict[str, Any]:
         "via_device_id": d.via_device_id,
         "entry_type": _value(d.entry_type),
         "disabled_by": _value(d.disabled_by),
-        "primary_config_entry": d.primary_config_entry,
-        "config_entries": sorted(d.config_entries),
+        "primary_config_entry": primary,
+        "config_entries": entries,
     }
 
 
 def build_payload(hass: HomeAssistant) -> dict[str, Any]:
     """The devices_offer arguments for this Home Assistant."""
-    devices = sorted(dr.async_get(hass).devices.values(), key=lambda d: d.id)
+    devices = _devices(hass)
     offered = {d.id for d in devices}
 
     used_entries: set[str] = set()
     for d in devices:
-        used_entries.update(d.config_entries)
+        used_entries.update(_entries(d)[1])
     entries = [
         {"entry_id": e.entry_id, "domain": e.domain}
         for e in hass.config_entries.async_entries()
