@@ -8,8 +8,9 @@ Send your Home Assistant's devices to your [Homaic](https://homaic.io) house. Ea
    Add from link needs a GitHub account connected in Home Assistant first. If none is connected, Home Assistant asks you to connect one when you select Add.
    On a Home Assistant older than 2026.11, use HACS: Custom repositories, `homaic/ha-homaic`, type Integration.
 2. Install Homaic, then restart Home Assistant.
-3. Settings, Devices & services, Add integration, Homaic.
-4. Sign in with Homaic.
+3. Save your house in Homaic before you add the integration.
+4. Settings, Devices & services, Add integration, Homaic.
+5. Sign in with Homaic.
 
 The first send happens on its own. After that, press **Send devices to Homaic**, or call `homaic.send_devices`.
 
