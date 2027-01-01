@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reloading Homaic no longer logs the error "Unable to remove unknown job listener".
+
 ## 0.3.5
 
 - A sensor that says a filter is installed or switched on, such as aerosmart's "Fine dust filter installed" or Electrolux's "Charcoal filter", is no longer sent as a filter due. Their replace-filter sensors still are.

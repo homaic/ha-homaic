@@ -9,10 +9,13 @@ from unittest.mock import patch
 
 import pytest
 
+from . import stops_working  # first, to hear what importing homaic logs
+
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET
-from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_component
 
 from custom_components.homaic.const import CONF_OFFERED, DOMAIN
+
+from .kit import MockConfigEntry, mock_component
 
 USER = "8b6f2a10-0000-4000-8000-000000000001"
 CLIENT_ID = "dcr.eyJuIjoiSG9tZSBBc3Npc3RhbnQifQ.sig"
@@ -25,6 +28,18 @@ def jwt_for(sub: str, marker: str = ACCESS) -> str:
     """A token shaped like Homaic's: only its `sub` is read here."""
     claims = base64.urlsafe_b64encode(json.dumps({"sub": sub, "typ": "access", "m": marker}).encode())
     return f"eyJhbGciOiJIUzI1NiJ9.{claims.decode().rstrip('=')}.c2ln"
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    if stops_working.lines and session.exitstatus == pytest.ExitCode.OK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    if stops_working.lines:
+        terminalreporter.section("FAILED: Homaic calls that will stop working", red=True)
+        for line in dict.fromkeys(stops_working.lines):
+            terminalreporter.write_line(line)
 
 
 @pytest.fixture(autouse=True)

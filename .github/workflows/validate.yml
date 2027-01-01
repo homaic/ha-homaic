@@ -38,3 +38,17 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements_test.txt
       - run: pytest
+
+  tests-newest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: ha
+        run: python3 .github/ha_versions.py newest | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.ha.outputs.python }}
+      - run: pip install "pytest-homeassistant==${{ steps.ha.outputs.version }}"
+      - run: pytest

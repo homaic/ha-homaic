@@ -59,7 +59,10 @@ async def sign_in(hass, hass_client_no_auth, aioclient_mock, result, sub=USER):
         },
     )
     with patch("custom_components.homaic.async_setup_entry", return_value=True):
-        return await hass.config_entries.flow.async_configure(result["flow_id"])
+        result = await hass.config_entries.flow.async_configure(result["flow_id"])
+        # signing in again reloads the entry in the background
+        await hass.async_block_till_done()
+        return result
 
 
 @pytest.mark.usefixtures("current_request_with_host")

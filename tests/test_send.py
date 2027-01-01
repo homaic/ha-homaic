@@ -12,13 +12,13 @@ from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homaic.const import BRING_IN_URL, CONF_OFFERED, DOMAIN, MCP_URL, TOKEN_URL
 from custom_components.homaic.diagnostics import async_get_config_entry_diagnostics
 from custom_components.homaic.send import SendError, async_send
 
 from .conftest import CLIENT_SECRET, REFRESH
+from .kit import MockConfigEntry
 
 LIST_ID = "5f0c3a43-0000-4000-8000-00000000abcd"
 
