@@ -6,7 +6,8 @@ which of the two it is, the percent, and when. Nothing else leaves: no
 entity ids or names, no other state, no history. Water leaks, smoke, CO, gas,
 doors, locks and motion are never sent; Home Assistant and the alarm own those
 moments. One with no Home Assistant type is known only by its name, so an on/off
-name must say that a filter needs replacing or cleaning, and nothing else.
+name must say that a filter needs replacing or cleaning, and a percent's name
+that it is a filter's life, and nothing else.
 """
 
 from __future__ import annotations
@@ -45,21 +46,37 @@ FILTER_BINARY_CLASSES = frozenset({None, "problem"})
 # binary_sensor only: as a sensor, gas is a meter and carbon monoxide can be an
 # air purifier's own reading, and those devices have real filters
 ALARM_CLASSES = frozenset({"smoke", "carbon_monoxide", "gas", "heat"})
-# SmartThings: percent used, so 100 is a worn-out filter; every other filter percent is read as life left
+# SmartThings: percent used, so 100 is a worn-out filter
 FILTER_USED_KEYS = frozenset({"water_filter_usage", "hood_filter_usage"})
+# Tuya passes each maker's own count through as filter_utilization. Most count life left: a Proscenic A8 went 99, 96, 95
+# over three months while its days left fell too (make-all/tuya-local issues 533, 776 and 803). These product numbers
+# count use: a Qingfeng purifier read 24 with 2265 of 3000 hours left, and another 3 with 2908 left (home-assistant/core
+# issue 70164).
+TUYA_FILTER_USED_MODELS = frozenset({"kIdZEXFcyGngFpRF"})
 # filters whose key does not say filter: DROP's reverse osmosis cartridges and Ecovacs' dust bin filter
 FILTER_KEYS = frozenset({"cart1", "cart2", "cart3", "lifespan_dust_case_heap"})
-# An on/off sensor with no key may carry a name its owner typed, such as "Filter closet smoke" or "Furnace filter door".
-# It is a filter alert only when every word is listed here and one says the filter is due. Words are allowed, not
-# blocked, so a place or an alarm nobody thought of stays silent. Never add a place, or a word a door, motion, smoke,
-# gas or leak sensor's name would use.
+# key words that say a filter is there or switched on, not that it is worn: aerosmart's German key, Electrolux's hood, and
+# Dyson's vacuum, which is a problem when its filter is missing
+FILTER_FITTED_WORDS = frozenset({"enabled", "installed", "present", "vorhanden"})
+# A sensor with no key may carry a name its owner typed, such as "Filter closet smoke" or "Furnace filter door".
+# It counts only when every word is listed here for its kind, and one says that the filter is due or that the percent is
+# its life. Words are allowed, not blocked, so a place or an alarm nobody thought of stays silent. Never add a place, or
+# a word a door, motion, smoke, gas or leak sensor's name would use.
 FILTER_DUE_WORDS = frozenset(
     {"change", "clean", "cleaning", "clogged", "dirty", "due", "expired", "replace", "replacement", "worn"}
 )
-FILTER_ALERT_WORDS = FILTER_DUE_WORDS | {
-    "filter", "filters",
-    "activated", "air", "carbon", "charcoal", "coarse", "dust", "fine", "grease", "hepa", "pool", "water",
+FILTER_TYPE_WORDS = frozenset(
+    {"filter", "filters", "activated", "air", "carbon", "charcoal", "coarse", "dust", "fine", "grease", "hepa", "pool", "water"}
+)
+FILTER_ALERT_WORDS = FILTER_DUE_WORDS | FILTER_TYPE_WORDS | {
     "alert", "is", "needed", "needs", "now", "reminder", "required", "soon", "warning",
+}  # fmt: skip
+# no word for use, such as "used": the percent is read as life left
+FILTER_LIFE_WORDS = frozenset({"condition", "health", "left", "life", "lifespan", "lifetime", "remaining", "status"})
+FILTER_PERCENT_WORDS = FILTER_LIFE_WORDS | FILTER_TYPE_WORDS | {
+    "level", "percent", "percentage",
+    "active", "bottom", "fresh", "main", "middle", "pre", "prefilter", "top",
+    "cto", "mfs", "pp", "ro", "udf",  # water purifier cartridges
 }  # fmt: skip
 
 
@@ -93,17 +110,42 @@ def is_own_filter(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
     return own in FILTER_KEYS or ("filter" in own and "leak" not in own)
 
 
+def _words(own: str) -> set[str]:
+    return set(re.findall(r"[^\W\d_]+", own.lower()))
+
+
 def is_filter_alert(hass: HomeAssistant, entry: er.RegistryEntry, device_class: str | None) -> bool:
     """Whether an on/off entity says a filter is due."""
     if device_class not in FILTER_BINARY_CLASSES or not is_own_filter(hass, entry):
         return False
+    words = _words(own_words(hass, entry))
     if entry.translation_key is not None:
-        return True
-    words = set(re.findall(r"[^\W\d_]+", own_words(hass, entry)))
+        # with no class, on can mean running or fitted, as on LG's fresh air filter
+        return words.isdisjoint(FILTER_FITTED_WORDS) and (device_class == "problem" or not words.isdisjoint(FILTER_DUE_WORDS))
     # Advantage Air's alert is a problem named only "Filter"
     if words == {"filter"}:
         return device_class == "problem"
     return words <= FILTER_ALERT_WORDS and not words.isdisjoint(FILTER_DUE_WORDS)
+
+
+def is_filter_percent(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
+    """Whether an untyped percent is a filter's life."""
+    if not is_own_filter(hass, entry):
+        return False
+    if entry.translation_key is not None:
+        return True
+    own = own_words(hass, entry)
+    words = _words(own)
+    # some purifiers name the percent only for its cartridge, such as "RO filter"
+    return words <= FILTER_PERCENT_WORDS and (own.strip().endswith("filter") or not words.isdisjoint(FILTER_LIFE_WORDS))
+
+
+def counts_use(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
+    """Whether a filter percent counts up as the filter wears, so 100 is worn out."""
+    if entry.translation_key != "filter_utilization":
+        return entry.translation_key in FILTER_USED_KEYS
+    device = dr.async_get(hass).async_get(entry.device_id)
+    return device is not None and device.model_id in TUYA_FILTER_USED_MODELS
 
 
 def reading_of(hass: HomeAssistant, entry: er.RegistryEntry, state: State | None) -> tuple[str, bool, int | None] | None:
@@ -122,14 +164,14 @@ def reading_of(hass: HomeAssistant, entry: er.RegistryEntry, state: State | None
             return None
         if dc == "battery":
             kind, line = "battery", BATTERY_LOW
-        elif dc is None and is_own_filter(hass, entry):
+        elif dc is None and is_filter_percent(hass, entry):
             kind, line = "filter", FILTER_DUE
         else:
             return None
         level = _level(state)
         if level is None or not 0 <= level <= 100:
             return None
-        if kind == "filter" and entry.translation_key in FILTER_USED_KEYS:
+        if kind == "filter" and counts_use(hass, entry):
             left = round(100 - level)
             if level >= 100 - FILTER_DUE:
                 return kind, True, left
@@ -180,8 +222,8 @@ def readings(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
         if r is None:
             continue
         kind, crossed, level = r
-        # is_own_filter does not cover this: ESPHome and MQTT have no key, so on a hand-built alarm the owner's words
-        # name a percent itself ("Filter closet smoke level")
+        # the name rules do not cover this: on a hand-built alarm in ESPHome or MQTT the owner can name a percent
+        # "Filter status"
         if kind == "filter" and is_alarm(reg, entry.device_id):
             continue
         key = f"{entry.device_id}|{kind}"

@@ -189,7 +189,7 @@ async def test_an_alarm_named_filter_sends_no_filter_reading(
     alarm = an_entity(hass, dev, "binary_sensor", "alarm", original_device_class=alarm_class)
     er.async_get(hass).async_update_entity(alarm, **owner_did)
     # on an alarm built with ESPHome the owner types the names too, and an untyped percent counts by its name
-    level = an_entity(hass, dev, "sensor", "level", original_name="Filter closet smoke level", has_entity_name=True)
+    level = an_entity(hass, dev, "sensor", "level", original_name="Filter status", has_entity_name=True)
     battery = an_entity(hass, dev, "sensor", "batt", original_name="Battery")
     aioclient_mock.post(MCP_URL, json=OK)
     await set_up(hass, config_entry)
@@ -258,6 +258,138 @@ async def test_a_real_filter_alert_with_no_key_still_sends(
         hass.states.async_set(eid, state, {"device_class": device_class})
         await settle(hass)
     assert [(s["device_id"], s["kind"], s["cleared"]) for call in sent(aioclient_mock) for s in call] == [(dev, "filter", False), (dev, "filter", True)]
+
+
+@pytest.mark.parametrize(
+    ("key", "name", "device_class"),
+    [
+        ("coarse_dust_filter_grobstaubfilter_vorhanden", "Coarse dust filter installed", None),
+        ("fine_dust_filter_feinstaubfilter_vorhanden", "Fine dust filter installed", None),
+        ("hood_filter_charcoal_enabled", "Charcoal filter", None),
+        # LG's kimchi refrigerator: its fresh air filter is running
+        ("one_touch_filter", "Fresh air filter", None),
+        # Dyson's vacuum: a problem when the filter is missing
+        ("ble_vacuum_filter_present", "Filter", "problem"),
+        # an owner can show any of these as a problem; no integration is known to use the last key
+        ("fine_dust_filter_feinstaubfilter_vorhanden", "Fine dust filter installed", "problem"),
+        ("hood_filter_charcoal_enabled", "Charcoal filter", "problem"),
+        ("filter_installed", "Filter installed", "problem"),
+    ],
+)
+async def test_a_filter_that_is_installed_or_switched_on_sends_nothing(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, key, name, device_class
+) -> None:
+    """Only a worn filter is due, not one that is there or running (0.3.5)."""
+    dev = a_device(hass, "Ventilation unit")
+    eid = an_entity(hass, dev, "binary_sensor", "x", translation_key=key, original_name=name, has_entity_name=True)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    for state in ("on", "off"):
+        hass.states.async_set(eid, state, {"device_class": device_class})
+        await settle(hass)
+    assert sent(aioclient_mock) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "device_class"),
+    [
+        # aerosmart, beside its two installed sensors
+        ("coarse_dust_filter_grobstaubfilter_wechseln", "problem"),
+        ("fine_dust_filter_feinstaubfilter_wechseln", "problem"),
+        # Dyson gives no class
+        ("filter_replacement", None),
+    ],
+)
+async def test_a_replace_filter_key_still_sends(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, key, device_class
+) -> None:
+    """Keeping installed filters silent does not silence worn ones (0.3.5)."""
+    dev = a_device(hass, "Ventilation unit")
+    eid = an_entity(hass, dev, "binary_sensor", "x", translation_key=key, has_entity_name=True)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    for state in ("on", "off"):
+        hass.states.async_set(eid, state, {"device_class": device_class})
+        await settle(hass)
+    assert [(s["device_id"], s["kind"], s["cleared"]) for call in sent(aioclient_mock) for s in call] == [(dev, "filter", False), (dev, "filter", True)]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Filter closet gas",
+        "Filter closet smoke level",
+        "Furnace filter CO level",
+        "Water filter humidity",
+        # a life word does not excuse the rest of the name
+        "Filter closet gas remaining",
+        # no life word: a tank's level
+        "Water filter level",
+        # counts use, so a new filter would read as worn
+        "Filter life used",
+    ],
+)
+async def test_an_untyped_percent_its_owner_named_filter_sends_nothing(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, name
+) -> None:
+    """A gas or smoke level named for the filter it sits by is not that filter's life (0.3.5)."""
+    dev = a_device(hass, "Utility room node")
+    eid = an_entity(hass, dev, "sensor", "x", original_name=name, has_entity_name=True)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    for state in ("4", "90"):
+        hass.states.async_set(eid, state, {"unit_of_measurement": "%"})
+        await settle(hass)
+    assert sent(aioclient_mock) == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        # as community integrations name them: SmartThinQ, Midea, Dyson, hOn, RAMSES, and Tuya Local for the last three
+        "Filter Remaining Life (Bottom)",
+        "Filter1 Life Level",
+        "Filter Life Percentage",
+        "Main Filter Status",
+        "Filter remaining (%)",
+        "Active filter life",
+        "Prefilter life",
+        "RO filter",
+    ],
+)
+async def test_a_filter_life_percent_with_no_key_still_sends(
+    hass: HomeAssistant, config_entry, aioclient_mock, no_first_send, name
+) -> None:
+    """Keeping owner-named percents silent does not silence real filters (0.3.5)."""
+    dev = a_device(hass, "Bedroom purifier")
+    eid = an_entity(hass, dev, "sensor", "x", original_name=name, has_entity_name=True)
+    aioclient_mock.post(MCP_URL, json=OK)
+    await set_up(hass, config_entry)
+    hass.states.async_set(eid, "4", {"unit_of_measurement": "%"})
+    await settle(hass)
+    assert [(s["device_id"], s["kind"], s["level"]) for call in sent(aioclient_mock) for s in call] == [(dev, "filter", 4)]
+
+
+@pytest.mark.parametrize(
+    ("model_id", "state", "want"),
+    [
+        # Proscenic A8, 1,939 days left
+        ("jiiagi6aamtgbffk", "96", ("filter", False, 96)),
+        # the same count, worn out
+        ("jiiagi6aamtgbffk", "4", ("filter", True, 4)),
+        # Qingfeng, 2,908 of 3,000 hours left
+        ("kIdZEXFcyGngFpRF", "3", ("filter", False, 97)),
+        ("kIdZEXFcyGngFpRF", "96", ("filter", True, 4)),
+    ],
+)
+async def test_a_tuya_filter_is_read_the_way_its_model_counts(hass: HomeAssistant, model_id, state, want) -> None:
+    """Tuya gives one key to models that count life left and to one that counts use (0.3.5)."""
+    hub = MockConfigEntry(domain="tuya")
+    hub.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=hub.entry_id, identifiers={("tuya", "x")}, name="AirPurifier", model_id=model_id).id
+    eid = an_entity(hass, dev, "sensor", "x", translation_key="filter_utilization", original_name="Filter utilization", has_entity_name=True)
+    hass.states.async_set(eid, state, {"unit_of_measurement": "%"})
+    assert reading_of(hass, er.async_get(hass).async_get(eid), hass.states.get(eid)) == want
 
 
 async def test_a_purifier_that_measures_carbon_monoxide_still_sends_its_filter(

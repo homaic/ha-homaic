@@ -151,7 +151,7 @@ async def test_button_and_action_send(hass: HomeAssistant, config_entry, aioclie
     await hass.services.async_call(DOMAIN, "send_devices", {}, blocking=True)
     assert len([c for c in aioclient_mock.mock_calls if str(c[1]) == MCP_URL]) == 2
     # the button has no device, so Homaic is never among what it sends
-    assert dr.async_get(hass).devices.get_devices_for_config_entry_id(config_entry.entry_id) == []
+    assert dr.async_entries_for_config_entry(dr.async_get(hass), config_entry.entry_id) == []
 
 
 async def test_first_send_once(hass: HomeAssistant, config_entry, aioclient_mock) -> None:
