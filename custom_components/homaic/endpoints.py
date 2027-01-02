@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -35,6 +36,105 @@ CLOUD_ENDPOINTS = HomaicEndpoints(
 )
 
 
+def _parse_ipv4_number(part: str) -> int | None:
+    """Parse one WHATWG URL IPv4 component (decimal, 0x hex, or 0 octal)."""
+    if not part:
+        return None
+    radix = 10
+    digits = part
+    if len(part) >= 2 and part[:2].lower() == "0x":
+        radix = 16
+        digits = part[2:]
+        if not digits:
+            return 0
+    elif len(part) >= 2 and part[0] == "0":
+        radix = 8
+        digits = part[1:]
+    try:
+        return int(digits, radix)
+    except ValueError:
+        return None
+
+
+def _parse_whatwg_ipv4(ascii_host: str) -> tuple[bool, str | None]:
+    """Check if an ASCII host ends in a number per WHATWG URL IPv4 rules.
+
+    Returns (is_ipv4_candidate, canonical_dotted_quad_or_None).
+    If is_ipv4_candidate is True and the second item is None, the host is an
+    ambiguous/malformed numeric address and must be rejected.
+    """
+    parts = ascii_host.split(".")
+    if parts and parts[-1] == "":
+        parts.pop()
+    if not parts:
+        return True, None
+    last = parts[-1]
+    # WHATWG "ends in a number": all ASCII digits, or 0x followed by hex digits
+    ends_numeric = last.isascii() and (
+        last.isdigit()
+        or (len(last) >= 2 and last[:2].lower() == "0x" and all(c in "0123456789abcdefABCDEF" for c in last[2:]))
+    )
+    if not ends_numeric:
+        return False, None
+    if len(parts) > 4:
+        return True, None
+    nums: list[int] = []
+    for part in parts:
+        val = _parse_ipv4_number(part)
+        if val is None or val < 0:
+            return True, None
+        nums.append(val)
+    if any(n > 255 for n in nums[:-1]):
+        return True, None
+    if nums[-1] >= 256 ** (5 - len(nums)):
+        return True, None
+    ipv4 = nums[-1]
+    for idx, n in enumerate(nums[:-1]):
+        ipv4 += n * (256 ** (3 - idx))
+    return True, str(ipaddress.IPv4Address(ipv4))
+
+
+def canonical_host(url: str) -> str | None:
+    """Return a browser-consistent canonical ASCII host, or None if ambiguous/invalid."""
+    try:
+        parsed = urlsplit(url)
+        _ = parsed.port
+    except ValueError:
+        return None
+    raw_host = parsed.hostname
+    if not raw_host:
+        return None
+
+    # IPv6 literal
+    if ":" in raw_host:
+        try:
+            addr = ipaddress.IPv6Address(raw_host)
+        except ValueError:
+            return None
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(addr)
+
+    # Normalize Unicode compatibility forms and IDNA dot separators (e.g. U+3002)
+    normalized = unicodedata.normalize("NFKC", raw_host).strip()
+    if not normalized or any(ord(ch) <= 0x20 or ch in "/\\?#@[]" for ch in normalized):
+        return None
+    try:
+        ascii_host = normalized.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return None
+
+    # Reject empty labels (other than a single trailing root dot)
+    stripped = ascii_host[:-1] if ascii_host.endswith(".") else ascii_host
+    if not stripped or ".." in stripped or stripped.startswith("."):
+        return None
+
+    is_ipv4, ipv4_str = _parse_whatwg_ipv4(ascii_host)
+    if is_ipv4:
+        return ipv4_str
+    return stripped
+
+
 def normalize_base_url(raw: str) -> str | None:
     """Return a clean scheme://host[:port] base URL, or None if invalid."""
     text = raw.strip()
@@ -52,16 +152,21 @@ def normalize_base_url(raw: str) -> str | None:
         return None
     if parsed.query or parsed.fragment or parsed.path not in ("", "/"):
         return None
+    if canonical_host(text) is None:
+        return None
     return f"{scheme}://{parsed.netloc}"
 
 
 def is_loopback_host(url: str) -> bool:
-    """Whether a URL's host is localhost or a loopback IP address."""
-    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    """Whether a URL's canonical host is localhost, loopback, or unspecified."""
+    host = canonical_host(url)
+    if host is None:
+        return False
     if host == "localhost" or host.endswith(".localhost"):
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        addr = ipaddress.ip_address(host)
+        return addr.is_loopback or addr.is_unspecified
     except ValueError:
         return False
 
@@ -114,19 +219,23 @@ def parse_oauth_metadata(oauth_meta: Any) -> str | None:
     return issuer
 
 
-def _origin_key(url: str) -> tuple[str, str, int]:
-    """Return normalized (scheme, hostname, effective_port) for a valid http(s) URL."""
+def _origin_key(url: str) -> tuple[str, str, int] | None:
+    """Return canonical (scheme, canonical_host, effective_port), or None if ambiguous."""
+    host = canonical_host(url)
+    if host is None:
+        return None
     parsed = urlsplit(url)
     scheme = parsed.scheme.lower()
-    host = (parsed.hostname or "").lower().rstrip(".")
     port = parsed.port if parsed.port is not None else (443 if scheme == "https" else 80)
     return (scheme, host, port)
 
 
 def _is_hosted_sign_in_origin(url: str) -> bool:
-    """Whether a URL points at the hosted homaic.io sign-in origin."""
+    """Whether a URL points at the hosted homaic.io sign-in origin (fail closed on parse error)."""
     hosted = _origin_key(ISSUER)
     cand = _origin_key(url)
+    if hosted is None or cand is None:
+        return True
     return cand == hosted or cand[1] == hosted[1]
 
 

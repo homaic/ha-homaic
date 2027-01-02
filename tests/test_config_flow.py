@@ -338,6 +338,55 @@ async def test_local_invalid_url_shows_form_error(
             LOCAL_URL,
             {
                 "json": {
+                    "issuer": "https://app\u3002homaic\u3002io",
+                    "authorization_endpoint": "https://app\u3002homaic\u3002io/v1/authorize",
+                    "token_endpoint": "https://app\u3002homaic\u3002io/v1/token",
+                    "registration_endpoint": "https://app\u3002homaic\u3002io/v1/register",
+                }
+            },
+            {
+                "json": {
+                    "resource": "https://app\u3002homaic\u3002io/mcp/v1/mcp",
+                    "authorization_servers": ["https://app\u3002homaic\u3002io"],
+                }
+            },
+            "not_homaic",
+        ),
+        (
+            LOCAL_URL,
+            {
+                "json": {
+                    "issuer": "http://127.1:3000",
+                    "authorization_endpoint": "http://127.1:3000/v1/authorize",
+                    "token_endpoint": "http://127.1:3000/v1/token",
+                    "registration_endpoint": "http://127.1:3000/v1/register",
+                }
+            },
+            {"json": {"resource": "http://127.1:3000/mcp/v1/mcp", "authorization_servers": ["http://127.1:3000"]}},
+            "public_url_localhost",
+        ),
+        (
+            LOCAL_URL,
+            {
+                "json": {
+                    "issuer": "http://2130706433:3000",
+                    "authorization_endpoint": "http://2130706433:3000/v1/authorize",
+                    "token_endpoint": "http://2130706433:3000/v1/token",
+                    "registration_endpoint": "http://2130706433:3000/v1/register",
+                }
+            },
+            {
+                "json": {
+                    "resource": "http://2130706433:3000/mcp/v1/mcp",
+                    "authorization_servers": ["http://2130706433:3000"],
+                }
+            },
+            "public_url_localhost",
+        ),
+        (
+            LOCAL_URL,
+            {
+                "json": {
                     "issuer": LOCAL_URL,
                     "authorization_endpoint": f"{LOCAL_URL}/v1/authorize",
                     "token_endpoint": f"{LOCAL_URL}/v1/token",
@@ -513,8 +562,13 @@ def test_endpoints_helpers() -> None:
     assert normalize_base_url("http://homeassistant.local:99999") is None
     assert is_loopback_host("http://localhost:3000") is True
     assert is_loopback_host("http://127.0.0.1:3000") is True
+    assert is_loopback_host("http://127.1:3000") is True
+    assert is_loopback_host("http://0x7f000001:3000") is True
     assert is_loopback_host("http://[::1]:3000") is True
+    assert is_loopback_host("http://[::ffff:127.0.0.1]:3000") is True
     assert is_loopback_host("http://homeassistant.local:3000") is False
     assert is_loopback_host("http://192.168.1.50:3000") is False
+    # Ambiguous numeric host is rejected
+    assert normalize_base_url("http://127.0.0.999:3000") is None
     # Existing v0.3.5 entry with no URL fields defaults to homaic.io
     assert endpoints_of({}) == CLOUD_ENDPOINTS
