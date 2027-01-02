@@ -17,7 +17,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
 
-from .const import BRING_IN_URL, DOMAIN, MAX_BODY_BYTES, MAX_DEVICES, MCP_URL, TOOL
+from .const import DOMAIN, MAX_BODY_BYTES, MAX_DEVICES, TOOL
+from .endpoints import endpoints_of
 from .payload import build_payload
 
 _LOGGER = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ def body_of(payload: dict[str, Any]) -> bytes:
 async def async_call(hass: HomeAssistant, entry: ConfigEntry, body: bytes) -> str:
     """Post one tools/call; return the tool's text. Raises SendError."""
     session: OAuth2Session = entry.runtime_data
+    endpoints = endpoints_of(entry.data)
     try:
         await session.async_ensure_token_valid()
     except ClientResponseError as err:
@@ -77,7 +79,8 @@ async def async_call(hass: HomeAssistant, entry: ConfigEntry, body: bytes) -> st
     try:
         async with asyncio.timeout(TIMEOUT_S):
             resp = await async_get_clientsession(hass).post(
-                MCP_URL,
+                endpoints.mcp_url,
+                allow_redirects=False,
                 data=body,
                 headers={
                     "Authorization": f"Bearer {session.token['access_token']}",
@@ -126,10 +129,11 @@ async def async_send(hass: HomeAssistant, entry: ConfigEntry) -> int:
     except (ValueError, KeyError, TypeError) as err:
         raise SendError("unreachable") from err
 
+    endpoints = endpoints_of(entry.data)
     persistent_notification.async_create(
         hass,
         f"[{count} {'device' if count == 1 else 'devices'} to look over]"
-        f"({BRING_IN_URL}?list={list_id})",
+        f"({endpoints.bring_in_url}?list={list_id})",
         title="Homaic",
         notification_id=NOTIFICATION_ID,
     )

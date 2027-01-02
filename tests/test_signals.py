@@ -7,14 +7,15 @@ from datetime import timedelta
 
 import pytest
 
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EntityCategory
+from homeassistant.const import CONF_URL, EVENT_HOMEASSISTANT_STARTED, EntityCategory
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from custom_components.homaic.const import DOMAIN, MCP_URL
+from custom_components.homaic.const import CONF_PUBLIC_URL, DOMAIN, MCP_URL
 from custom_components.homaic.signals import reading_of
 
+from .conftest import USER
 from .kit import MockConfigEntry, async_fire_time_changed
 
 OK = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": json.dumps({"kept": 1})}]}}
@@ -651,3 +652,32 @@ async def test_unload_stops_watching(hass: HomeAssistant, config_entry, aioclien
     hass.states.async_set(eid, "9", BATTERY)
     await settle(hass)
     assert aioclient_mock.call_count == 0
+
+
+async def test_signals_go_to_homaic_local(hass: HomeAssistant, entry_data, aioclient_mock, no_first_send) -> None:
+    local_url = "http://192.168.1.50:3000"
+    local_mcp = f"{local_url}/mcp/v1/mcp"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=USER,
+        data={**entry_data, CONF_URL: local_url, CONF_PUBLIC_URL: "http://homeassistant.local:3000"},
+        title="Homaic Local",
+    )
+    entry.add_to_hass(hass)
+    batt_dev = a_device(hass, "Hallway smoke alarm")
+    filt_dev = a_device(hass, "Bedroom purifier")
+    batt = an_entity(hass, batt_dev, "sensor", "batt")
+    filt = an_entity(hass, filt_dev, "sensor", "filt", translation_key="filter_life")
+    aioclient_mock.post(local_mcp, json=OK)
+    await set_up(hass, entry)
+
+    hass.states.async_set(batt, "9", BATTERY)
+    hass.states.async_set(filt, "5", {"unit_of_measurement": "%"})
+    await settle(hass)
+
+    assert [str(c[1]) for c in aioclient_mock.mock_calls] == [local_mcp]
+    signals = json.loads(aioclient_mock.mock_calls[0][2])["params"]["arguments"]["signals"]
+    assert {(s["device_id"], s["kind"], s["level"]) for s in signals} == {
+        (batt_dev, "battery", 9),
+        (filt_dev, "filter", 5),
+    }

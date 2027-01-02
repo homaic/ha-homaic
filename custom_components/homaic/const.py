@@ -41,4 +41,7 @@ KIND_DOMAINS: Final = frozenset(
 )
 
 CONF_OFFERED: Final = "offered"
+CONF_PUBLIC_URL: Final = "public_url"
+WELL_KNOWN_OAUTH_PATH: Final = "/.well-known/oauth-authorization-server"
+WELL_KNOWN_MCP_PATH: Final = "/mcp/.well-known/oauth-protected-resource"
 SERVICE_SEND: Final = "send_devices"

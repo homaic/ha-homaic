@@ -16,7 +16,13 @@ class HomaicImplementation(LocalOAuth2ImplementationWithPkce):
         return "Homaic"
 
 
-def implementation(hass: HomeAssistant, client_id: str, client_secret: str) -> HomaicImplementation:
+def implementation(
+    hass: HomeAssistant,
+    client_id: str,
+    client_secret: str,
+    authorize_url: str = AUTHORIZE_URL,
+    token_url: str = TOKEN_URL,
+) -> HomaicImplementation:
     return HomaicImplementation(
-        hass, DOMAIN, client_id, AUTHORIZE_URL, TOKEN_URL, client_secret=client_secret
+        hass, DOMAIN, client_id, authorize_url, token_url, client_secret=client_secret
     )
