@@ -387,6 +387,42 @@ async def test_local_invalid_url_shows_form_error(
             LOCAL_URL,
             {
                 "json": {
+                    "issuer": "https://app%2ehomaic.io",
+                    "authorization_endpoint": "https://app%2ehomaic.io/v1/authorize",
+                    "token_endpoint": "https://app%2ehomaic.io/v1/token",
+                    "registration_endpoint": "https://app%2ehomaic.io/v1/register",
+                }
+            },
+            {
+                "json": {
+                    "resource": "https://app%2ehomaic.io/mcp/v1/mcp",
+                    "authorization_servers": ["https://app%2ehomaic.io"],
+                }
+            },
+            "not_homaic",
+        ),
+        (
+            LOCAL_URL,
+            {
+                "json": {
+                    "issuer": "http://local%68ost:3000",
+                    "authorization_endpoint": "http://local%68ost:3000/v1/authorize",
+                    "token_endpoint": "http://local%68ost:3000/v1/token",
+                    "registration_endpoint": "http://local%68ost:3000/v1/register",
+                }
+            },
+            {
+                "json": {
+                    "resource": "http://local%68ost:3000/mcp/v1/mcp",
+                    "authorization_servers": ["http://local%68ost:3000"],
+                }
+            },
+            "not_homaic",
+        ),
+        (
+            LOCAL_URL,
+            {
+                "json": {
                     "issuer": LOCAL_URL,
                     "authorization_endpoint": f"{LOCAL_URL}/v1/authorize",
                     "token_endpoint": f"{LOCAL_URL}/v1/token",

@@ -117,7 +117,7 @@ def canonical_host(url: str) -> str | None:
 
     # Normalize Unicode compatibility forms and IDNA dot separators (e.g. U+3002)
     normalized = unicodedata.normalize("NFKC", raw_host).strip()
-    if not normalized or any(ord(ch) <= 0x20 or ch in "/\\?#@[]" for ch in normalized):
+    if not normalized or any(ord(ch) <= 0x20 or ch in "/\\?#@[]%" for ch in normalized):
         return None
     try:
         ascii_host = normalized.encode("idna").decode("ascii").lower()
