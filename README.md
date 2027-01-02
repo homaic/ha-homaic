@@ -10,7 +10,7 @@ Send your Home Assistant's devices to your [Homaic](https://homaic.io) house. Ea
 2. Install Homaic, then restart Home Assistant.
 3. Save your house in Homaic before you add the integration.
 4. In Home Assistant: Settings, Devices & services, Add integration, Homaic.
-5. Sign in with Homaic.
+5. Choose **homaic.io** or **Homaic Local** (and enter your Homaic Local address, such as `http://homeassistant.local:3000`), then sign in with Homaic.
 
 The first send happens on its own. After that, press **Send devices to Homaic**, or call `homaic.send_devices`.
 

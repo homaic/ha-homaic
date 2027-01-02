@@ -20,6 +20,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_OFFERED, DOMAIN, SERVICE_SEND
+from .endpoints import endpoints_of
 from .oauth import implementation
 from .send import NOTIFICATION_ID, SendError, async_send
 from .signals import SignalWatch
@@ -47,7 +48,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HomaicConfigEntry) -> bool:
-    impl = implementation(hass, entry.data[CONF_CLIENT_ID], entry.data[CONF_CLIENT_SECRET])
+    endpoints = endpoints_of(entry.data)
+    impl = implementation(
+        hass,
+        entry.data[CONF_CLIENT_ID],
+        entry.data[CONF_CLIENT_SECRET],
+        authorize_url=endpoints.authorize_url,
+        token_url=endpoints.token_url,
+    )
     async_register_implementation(hass, DOMAIN, impl)
     session = OAuth2Session(hass, entry, impl)
     try:

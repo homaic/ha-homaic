@@ -1,10 +1,32 @@
 {
   "config": {
     "step": {
+      "user": {
+        "title": "Choose where your Homaic house lives",
+        "description": "Connect to homaic.io or to Homaic Local running on your own computer.",
+        "menu_options": {
+          "cloud": "homaic.io",
+          "local": "Homaic Local"
+        }
+      },
+      "local": {
+        "title": "Connect to Homaic Local",
+        "description": "Enter the address you use to open Homaic Local, such as {example_mdns} or {example_ip}.",
+        "data": {
+          "url": "Homaic Local address"
+        }
+      },
       "reauth_confirm": {
         "title": "Sign in with Homaic again",
         "description": "Homaic signed this Home Assistant out."
       }
+    },
+    "error": {
+      "invalid_url": "Enter a full http or https address with a host and no path at the end.",
+      "cannot_connect": "Could not reach Homaic Local at that address. Check that it is running and reachable from Home Assistant.",
+      "not_homaic": "That address did not answer like Homaic Local. Check the address and port.",
+      "public_url_localhost": "That Homaic Local still has its address set to localhost. Set its Homaic address to an address your browser can reach, restart it, and try again.",
+      "public_url_http": "That Homaic Local is set to an http:// address, not https://. Update its Homaic address to match, restart it, and try again."
     },
     "abort": {
       "already_configured": "This Homaic account is already signed in.",

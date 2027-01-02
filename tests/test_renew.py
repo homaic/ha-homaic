@@ -9,14 +9,15 @@ import pytest
 from aiohttp import ClientError
 
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.homaic import RENEW
-from custom_components.homaic.const import DOMAIN, MCP_URL, TOKEN_URL
+from custom_components.homaic.const import CONF_PUBLIC_URL, DOMAIN, MCP_URL, TOKEN_URL
 
 from .conftest import REFRESH, jwt_for, USER
-from .kit import async_fire_time_changed
+from .kit import MockConfigEntry, async_fire_time_changed
 
 NEW_REFRESH = "refresh-sentinel-renewed"
 
@@ -88,3 +89,23 @@ async def test_unload_stops_renewing(hass: HomeAssistant, config_entry, aioclien
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     await a_day_passes(hass, config_entry)
     assert token_calls(aioclient_mock) == []
+
+
+async def test_renews_local_once_a_day(hass: HomeAssistant, entry_data, aioclient_mock, no_first_send) -> None:
+    local_url = "http://192.168.1.50:3000"
+    local_token = f"{local_url}/v1/token"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=USER,
+        data={**entry_data, CONF_URL: local_url, CONF_PUBLIC_URL: "http://homeassistant.local:3000"},
+        title="Homaic Local",
+    )
+    entry.add_to_hass(hass)
+    aioclient_mock.post(
+        local_token,
+        json={"access_token": jwt_for(USER, "renewed"), "refresh_token": NEW_REFRESH, "token_type": "Bearer", "expires_in": 3600},
+    )
+    await set_up(hass, entry)
+    await a_day_passes(hass, entry)
+    assert [str(c[1]) for c in aioclient_mock.mock_calls] == [local_token]
+    assert entry.data["token"]["refresh_token"] == NEW_REFRESH

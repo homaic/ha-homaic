@@ -10,14 +10,15 @@ import pytest
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from custom_components.homaic.const import BRING_IN_URL, CONF_OFFERED, DOMAIN, MCP_URL, TOKEN_URL
+from custom_components.homaic.const import BRING_IN_URL, CONF_OFFERED, CONF_PUBLIC_URL, DOMAIN, MCP_URL, TOKEN_URL
 from custom_components.homaic.diagnostics import async_get_config_entry_diagnostics
 from custom_components.homaic.send import SendError, async_send
 
-from .conftest import CLIENT_SECRET, REFRESH
+from .conftest import CLIENT_SECRET, REFRESH, USER
 from .kit import MockConfigEntry
 
 LIST_ID = "5f0c3a43-0000-4000-8000-00000000abcd"
@@ -211,3 +212,54 @@ async def test_diagnostics_carry_no_secret(hass: HomeAssistant, config_entry, no
         assert secret not in wire
     assert diag["would_send"]["devices"] == 2
     assert diag["signed_in"] is True and diag["has_client"] is True
+    assert diag["local"] is False
+
+
+async def test_send_local_and_diagnostics(hass: HomeAssistant, entry_data, aioclient_mock, no_first_send) -> None:
+    local_url = "http://192.168.1.50:3000"
+    public_url = "http://homeassistant.local:3000"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=USER,
+        data={**entry_data, CONF_URL: local_url, CONF_PUBLIC_URL: public_url},
+        title="Homaic Local",
+    )
+    entry.add_to_hass(hass)
+    a_device(hass)
+    await set_up(hass, entry)
+
+    local_mcp = f"{local_url}/mcp/v1/mcp"
+    aioclient_mock.post(local_mcp, json=kept(1))
+    assert await async_send(hass, entry) == 1
+
+    assert [str(c[1]) for c in aioclient_mock.mock_calls] == [local_mcp]
+    shown = persistent_notification._async_get_or_create_notifications(hass)
+    assert shown["homaic_sent"]["message"] == f"[1 device to look over]({public_url}/inventory/bring-in?list={LIST_ID})"
+
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    wire = json.dumps(diag)
+    assert diag["local"] is True
+    assert "192.168.1.50" not in wire
+    assert "homeassistant.local" not in wire
+
+
+async def test_send_refuses_redirects(hass: HomeAssistant, config_entry, aioclient_mock, no_first_send) -> None:
+    """MCP sends disable redirect following and refuse a 3xx redirect."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    a_device(hass)
+    await set_up(hass, config_entry)
+    aioclient_mock.post(MCP_URL, status=307, headers={"Location": "https://evil.example/v1/mcp"})
+    session = async_get_clientsession(hass)
+    seen_kwargs: list[dict] = []
+    orig_post = session.post
+
+    def spy_post(*args, **kwargs):
+        seen_kwargs.append(kwargs)
+        return orig_post(*args, **kwargs)
+
+    with patch.object(session, "post", side_effect=spy_post), pytest.raises(SendError) as err:
+        await async_send(hass, config_entry)
+
+    assert err.value.translation_key == "unreachable"
+    assert seen_kwargs and seen_kwargs[0].get("allow_redirects") is False
