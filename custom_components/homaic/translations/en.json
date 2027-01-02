@@ -11,7 +11,7 @@
       },
       "local": {
         "title": "Connect to Homaic Local",
-        "description": "Enter the address you use to open Homaic Local, such as http://homeassistant.local:3000 or http://192.168.1.50:3000.",
+        "description": "Enter the address you use to open Homaic Local, such as {example_mdns} or {example_ip}.",
         "data": {
           "url": "Homaic Local address"
         }
@@ -22,7 +22,7 @@
       }
     },
     "error": {
-      "invalid_url": "Enter a full address starting with http:// or https://, with no path at the end (for example, http://homeassistant.local:3000).",
+      "invalid_url": "Enter a full http or https address with a host and no path at the end.",
       "cannot_connect": "Could not reach Homaic Local at that address. Check that it is running and reachable from Home Assistant.",
       "not_homaic": "That address did not answer like Homaic Local. Check the address and port.",
       "public_url_localhost": "That Homaic Local still has its address set to localhost. Set its Homaic address to an address your browser can reach, restart it, and try again.",

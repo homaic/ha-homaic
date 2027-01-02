@@ -95,7 +95,15 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
                     return await self._async_register_and_authorize()
 
         schema = vol.Schema({vol.Required(CONF_URL, default=suggested): str})
-        return self.async_show_form(step_id="local", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="local",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={
+                "example_mdns": "http://homeassistant.local:3000",
+                "example_ip": "http://192.168.1.50:3000",
+            },
+        )
 
     async def _async_discover_local(self, base_url: str) -> tuple[str | None, str | None]:
         """Verify Homaic Local OAuth + MCP endpoints and read its public address."""
