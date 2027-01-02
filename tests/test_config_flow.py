@@ -191,7 +191,7 @@ async def test_sign_in_local(hass: HomeAssistant, hass_client_no_auth, aioclient
 async def test_sign_in_local_uses_public_url_not_localhost(
     hass: HomeAssistant, hass_client_no_auth, aioclient_mock
 ) -> None:
-    """When Home Assistant reaches Homaic Local on loopback, browser sign-in uses HOP-10044's public_url."""
+    """When Home Assistant reaches Homaic Local on loopback, browser sign-in uses Homaic Local's configured public address."""
     loopback = "http://127.0.0.1:3000"
     local_discovery_ok(aioclient_mock, loopback, LOCAL_PUBLIC_URL)
     register_ok(aioclient_mock, url=f"{loopback}/v1/register")
@@ -283,6 +283,19 @@ async def test_local_invalid_url_shows_form_error(
             "public_url_localhost",
         ),
         (
+            "http://127.0.0.1:3000",
+            {
+                "json": {
+                    "issuer": "http://localhost:3000",
+                    "authorization_endpoint": "http://localhost:3000/v1/authorize",
+                    "token_endpoint": "http://localhost:3000/v1/token",
+                    "registration_endpoint": "http://localhost:3000/v1/register",
+                }
+            },
+            {"json": {"resource": "http://localhost:3000/mcp/v1/mcp", "authorization_servers": ["http://localhost:3000"]}},
+            "public_url_localhost",
+        ),
+        (
             "https://homaic.example.com",
             {
                 "json": {
@@ -344,6 +357,28 @@ async def test_register_refused(hass: HomeAssistant, aioclient_mock, answer, rea
     result = await pick_cloud(hass)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == reason
+
+
+@pytest.mark.usefixtures("current_request_with_host")
+async def test_register_refuses_redirects(hass: HomeAssistant, aioclient_mock) -> None:
+    """Client registration disables redirect following and aborts on a 3xx redirect."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    aioclient_mock.post(REGISTER_URL, status=307, headers={"Location": "https://evil.example/v1/register"})
+    session = async_get_clientsession(hass)
+    seen_kwargs: list[dict] = []
+    orig_post = session.post
+
+    def spy_post(*args, **kwargs):
+        seen_kwargs.append(kwargs)
+        return orig_post(*args, **kwargs)
+
+    with patch.object(session, "post", side_effect=spy_post):
+        result = await pick_cloud(hass)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "cannot_register"
+    assert seen_kwargs and seen_kwargs[0].get("allow_redirects") is False
 
 
 @pytest.mark.usefixtures("current_request_with_host")

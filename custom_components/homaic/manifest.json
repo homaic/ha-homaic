@@ -4,7 +4,7 @@
   "categories": ["productivity_information"],
   "codeowners": ["@homaic/ha"],
   "config_flow": true,
-  "connectivity": ["cloud"],
+  "connectivity": ["cloud", "network"],
   "dependencies": ["http", "my"],
   "documentation": "https://github.com/homaic/ha-homaic",
   "integration_type": "service",

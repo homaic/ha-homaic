@@ -140,7 +140,7 @@ def parse_discovery(
     ]:
         return None, "not_homaic"
 
-    if not is_loopback_host(entered_url) and is_loopback_host(issuer):
+    if is_loopback_host(issuer):
         return None, "public_url_localhost"
 
     if urlsplit(entered_url).scheme == "https" and urlsplit(issuer).scheme != "https":

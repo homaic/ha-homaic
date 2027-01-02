@@ -241,3 +241,25 @@ async def test_send_local_and_diagnostics(hass: HomeAssistant, entry_data, aiocl
     assert diag["local"] is True
     assert "192.168.1.50" not in wire
     assert "homeassistant.local" not in wire
+
+
+async def test_send_refuses_redirects(hass: HomeAssistant, config_entry, aioclient_mock, no_first_send) -> None:
+    """MCP sends disable redirect following and refuse a 3xx redirect."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    a_device(hass)
+    await set_up(hass, config_entry)
+    aioclient_mock.post(MCP_URL, status=307, headers={"Location": "https://evil.example/v1/mcp"})
+    session = async_get_clientsession(hass)
+    seen_kwargs: list[dict] = []
+    orig_post = session.post
+
+    def spy_post(*args, **kwargs):
+        seen_kwargs.append(kwargs)
+        return orig_post(*args, **kwargs)
+
+    with patch.object(session, "post", side_effect=spy_post), pytest.raises(SendError) as err:
+        await async_send(hass, config_entry)
+
+    assert err.value.translation_key == "unreachable"
+    assert seen_kwargs and seen_kwargs[0].get("allow_redirects") is False
