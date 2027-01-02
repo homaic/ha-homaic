@@ -308,6 +308,45 @@ async def test_local_invalid_url_shows_form_error(
             {"json": {"resource": "http://homaic.example.com/mcp/v1/mcp", "authorization_servers": ["http://homaic.example.com"]}},
             "public_url_http",
         ),
+        (
+            LOCAL_URL,
+            {
+                "json": {
+                    "issuer": "https://app.homaic.io",
+                    "authorization_endpoint": "https://app.homaic.io/v1/authorize",
+                    "token_endpoint": "https://app.homaic.io/v1/token",
+                    "registration_endpoint": "https://app.homaic.io/v1/register",
+                }
+            },
+            {"json": {"resource": "https://app.homaic.io/mcp/v1/mcp", "authorization_servers": ["https://app.homaic.io"]}},
+            "not_homaic",
+        ),
+        (
+            LOCAL_URL,
+            {
+                "json": {
+                    "issuer": "https://app.homaic.io:443",
+                    "authorization_endpoint": "https://app.homaic.io:443/v1/authorize",
+                    "token_endpoint": "https://app.homaic.io:443/v1/token",
+                    "registration_endpoint": "https://app.homaic.io:443/v1/register",
+                }
+            },
+            {"json": {"resource": "https://app.homaic.io:443/mcp/v1/mcp", "authorization_servers": ["https://app.homaic.io:443"]}},
+            "not_homaic",
+        ),
+        (
+            LOCAL_URL,
+            {
+                "json": {
+                    "issuer": LOCAL_URL,
+                    "authorization_endpoint": f"{LOCAL_URL}/v1/authorize",
+                    "token_endpoint": f"{LOCAL_URL}/v1/token",
+                    "registration_endpoint": f"{LOCAL_URL}/v1/register",
+                }
+            },
+            {"json": {"resource": "http://[bad/v1/mcp", "authorization_servers": [LOCAL_URL]}},
+            "not_homaic",
+        ),
     ],
 )
 async def test_local_discovery_errors_and_recovery(

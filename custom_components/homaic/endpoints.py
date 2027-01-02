@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from homeassistant.const import CONF_URL
 
-from .const import AUTHORIZE_URL, BRING_IN_URL, CONF_PUBLIC_URL, MCP_URL, REGISTER_URL, TOKEN_URL
+from .const import AUTHORIZE_URL, BRING_IN_URL, CONF_PUBLIC_URL, ISSUER, MCP_URL, REGISTER_URL, TOKEN_URL
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +114,22 @@ def parse_oauth_metadata(oauth_meta: Any) -> str | None:
     return issuer
 
 
+def _origin_key(url: str) -> tuple[str, str, int]:
+    """Return normalized (scheme, hostname, effective_port) for a valid http(s) URL."""
+    parsed = urlsplit(url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    port = parsed.port if parsed.port is not None else (443 if scheme == "https" else 80)
+    return (scheme, host, port)
+
+
+def _is_hosted_sign_in_origin(url: str) -> bool:
+    """Whether a URL points at the hosted homaic.io sign-in origin."""
+    hosted = _origin_key(ISSUER)
+    cand = _origin_key(url)
+    return cand == hosted or cand[1] == hosted[1]
+
+
 def parse_discovery(
     entered_url: str, oauth_meta: Any, resource_meta: Any
 ) -> tuple[str | None, str | None]:
@@ -125,10 +141,17 @@ def parse_discovery(
     if issuer is None or not isinstance(resource_meta, dict):
         return None, "not_homaic"
 
+    if _is_hosted_sign_in_origin(issuer):
+        return None, "not_homaic"
+
     resource = resource_meta.get("resource")
     if not isinstance(resource, str) or not resource.endswith("/v1/mcp"):
         return None, "not_homaic"
-    res_parsed = urlsplit(resource)
+    try:
+        res_parsed = urlsplit(resource)
+        _ = res_parsed.port
+    except ValueError:
+        return None, "not_homaic"
     if res_parsed.scheme.lower() not in ("http", "https") or not res_parsed.hostname:
         return None, "not_homaic"
     if res_parsed.username is not None or res_parsed.password is not None:
